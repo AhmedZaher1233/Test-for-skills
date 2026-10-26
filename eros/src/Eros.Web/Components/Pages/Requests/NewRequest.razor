@@ -1,0 +1,42 @@
+@page "/requests/leave/new"
+@page "/requests/order/new"
+@page "/requests/document/new"
+
+<PageTitle>@Title · EROS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <a class="back-link" href="/requests" data-testid="back-link"><Icon Name="arrow-left" Directional="true" Size="16" />@L["nav.myRequests"]</a>
+        <h1>@Title</h1>
+    </div>
+</div>
+
+@switch (_type)
+{
+    case RequestType.Leave:
+        <LeaveForm />
+        break;
+    case RequestType.Order:
+        <OrderForm />
+        break;
+    default:
+        <DocumentForm />
+        break;
+}
+
+@code {
+    private RequestType _type;
+
+    private string Title => _type switch
+    {
+        RequestType.Leave => L["page.newLeave"],
+        RequestType.Order => L["page.newOrder"],
+        _ => L["page.newDocument"]
+    };
+
+    protected override void OnParametersSet()
+    {
+        var path = new Uri(Nav.Uri).AbsolutePath;
+        _type = path.Contains("/leave/") ? RequestType.Leave : path.Contains("/order/") ? RequestType.Order : RequestType.Document;
+    }
+}

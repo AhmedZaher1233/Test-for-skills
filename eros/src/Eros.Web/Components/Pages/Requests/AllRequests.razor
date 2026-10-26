@@ -1,0 +1,10 @@
+@page "/all-requests"
+@attribute [Authorize(Roles = "HrOfficer,Admin")]
+
+<PageTitle>@L["nav.allRequests"] · EROS</PageTitle>
+
+<div class="page-header">
+    <h1>@L["nav.allRequests"]</h1>
+</div>
+
+<RequestList Scope="all" BasePath="/all-requests" P="all-requests" />

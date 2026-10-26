@@ -1,0 +1,113 @@
+@page "/login"
+@layout EmptyLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@inject AuthService Auth
+
+<PageTitle>@L["login.title"] · EROS</PageTitle>
+
+<div class="auth-page" dir="@L.Dir" lang="@L.Lang">
+    <div class="auth-card" data-testid="login-card">
+        <div class="auth-top">
+            <span class="logo">EROS</span>
+            <a class="link-btn" href="@LangHref" data-testid="login-lang" lang="@(L.Lang == "ar" ? "en" : "ar")">@(L.Lang == "ar" ? "English" : "عربي")</a>
+        </div>
+        <h1>@L["login.title"]</h1>
+        <p class="muted">@L["login.subtitle"]</p>
+
+        @if (Reason == "expired" && _error is null)
+        {
+            <div class="alert alert-info" role="status" data-testid="login-session-expired">@L["MSG-26"]</div>
+        }
+        @if (Reason == "signedout" && _error is null)
+        {
+            <div class="alert alert-info" role="status" data-testid="login-signed-out">@L["login.signedOut"]</div>
+        }
+        @if (_error != null)
+        {
+            <div class="alert alert-error" role="alert" data-testid="login-error">@_error</div>
+        }
+
+        <EditForm Model="Input" FormName="login" OnSubmit="SubmitAsync" method="post" novalidate data-enhance="false" class="js-busy-form">
+            <div class="field">
+                <label for="login-email">@L["login.email"] <span class="req" aria-hidden="true">*</span></label>
+                <InputText id="login-email" type="email" @bind-Value="Input.Email" autocomplete="username" aria-required="true"
+                           aria-invalid="@(HasErr("email") ? "true" : "false")" aria-describedby="email-err" data-testid="login-email" />
+                <FieldErr For="email" TestPrefix="login" Message="@Err("email")" />
+            </div>
+            <div class="field">
+                <label for="login-password">@L["login.password"] <span class="req" aria-hidden="true">*</span></label>
+                <div class="input-group">
+                    <InputText id="login-password" type="password" @bind-Value="Input.Password" autocomplete="current-password" aria-required="true"
+                               aria-invalid="@(HasErr("password") ? "true" : "false")" aria-describedby="password-err" data-testid="login-password" />
+                    <button type="button" class="icon-btn input-addon js-toggle-password" data-target="login-password"
+                            data-show="@L["login.showPassword"]" data-hide="@L["login.hidePassword"]"
+                            aria-label="@L["login.showPassword"]" aria-pressed="false" data-testid="login-toggle-password">
+                        <Icon Name="eye" />
+                    </button>
+                </div>
+                <FieldErr For="password" TestPrefix="login" Message="@Err("password")" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" data-testid="login-submit">
+                <span class="spinner js-spinner" aria-hidden="true" hidden></span>
+                @L["login.submit"]
+            </button>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private LoginModel Input { get; set; } = new();
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] private string? Reason { get; set; }
+
+    private string? _error;
+
+    private string SafeReturnUrl =>
+        !string.IsNullOrEmpty(ReturnUrl) && ReturnUrl.StartsWith('/') && !ReturnUrl.StartsWith("//") && !ReturnUrl.StartsWith("/login")
+            ? ReturnUrl : "/";
+
+    private string LangHref
+    {
+        get
+        {
+            var back = "/login" + (string.IsNullOrEmpty(ReturnUrl) ? "" : "?returnUrl=" + Uri.EscapeDataString(ReturnUrl));
+            return $"/account/lang?l={(L.Lang == "ar" ? "en" : "ar")}&returnUrl={Uri.EscapeDataString(back)}";
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        L.Init(HttpContext.Request.Cookies[WebSetup.LanguageCookie]);
+        if (HttpMethods.IsGet(HttpContext.Request.Method) && HttpContext.User.Identity?.IsAuthenticated == true && Reason is null)
+            Nav.NavigateTo(SafeReturnUrl);
+    }
+
+    private async Task SubmitAsync()
+    {
+        try
+        {
+            var (user, sid) = await Auth.LoginAsync(Input.Email, Input.Password);
+            await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, AuthService.CreatePrincipal(user, sid));
+            HttpContext.Response.Cookies.Append(WebSetup.LanguageCookie, user.Language,
+                new CookieOptions { MaxAge = TimeSpan.FromDays(365), SameSite = SameSiteMode.Lax, IsEssential = true });
+        }
+        catch (AppException ex)
+        {
+            Input.Password = null;
+            if (ex.Details.Count > 0) SetErrors(ex);
+            else _error = L.Message(ex);
+            return;
+        }
+        Nav.NavigateTo(SafeReturnUrl, forceLoad: true);
+    }
+
+    private sealed class LoginModel
+    {
+        public string? Email { get; set; }
+        public string? Password { get; set; }
+    }
+}

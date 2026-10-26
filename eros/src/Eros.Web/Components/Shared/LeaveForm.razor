@@ -1,0 +1,196 @@
+@inherits RequestFormBase
+@inject CalendarService Calendar
+@inject LeaveBalanceService Balances
+
+<NavigationLock OnBeforeInternalNavigation="OnBeforeInternalNavigation" ConfirmExternalNavigation="Dirty" />
+
+@if (!Loaded)
+{
+    <div class="page-loading" aria-busy="true"></div>
+}
+else
+{
+    @if (Existing?.Status == RequestStatus.Returned && !string.IsNullOrEmpty(Existing.ReturnComment))
+    {
+        <div class="alert alert-warning" role="status" data-testid="returned-banner"><strong>@L["details.returnedBy"]</strong> @Existing.ReturnComment</div>
+    }
+    <form class="card form" @onsubmit="() => SaveAsync(true)" @onsubmit:preventDefault novalidate data-testid="leave-form">
+        <div class="form-grid">
+            <div class="field">
+                <label for="leave-type">@L["field.leaveType"] <span class="req" aria-hidden="true">*</span></label>
+                <select id="leave-type" value="@(_type?.ToString() ?? "")" @onchange="TypeChanged" @onblur='() => Blur("leaveType")'
+                        aria-required="true" aria-invalid="@Invalid("leaveType")" aria-describedby="leaveType-err" data-testid="leave-type">
+                    <option value="">@L["field.select"]</option>
+                    @foreach (var t in Enum.GetValues<LeaveType>())
+                    {
+                        <option value="@t">@L.E(t)</option>
+                    }
+                </select>
+                <FieldErr For="leaveType" TestPrefix="leave" Message="@Err("leaveType")" />
+            </div>
+
+            <div class="field">
+                <label for="leave-start">@L["field.startDate"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="leave-start" type="date" value="@_start?.ToString("yyyy-MM-dd")" @onchange="StartChanged" @onblur='() => Blur("startDate")'
+                       aria-required="true" aria-invalid="@Invalid("startDate")" aria-describedby="startDate-err" data-testid="leave-start-date" />
+                <FieldErr For="startDate" TestPrefix="leave" Message="@Err("startDate")" />
+            </div>
+
+            <div class="field">
+                <label for="leave-end">@L["field.endDate"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="leave-end" type="date" value="@_end?.ToString("yyyy-MM-dd")" min="@_start?.ToString("yyyy-MM-dd")" @onchange="EndChanged" @onblur='() => Blur("endDate")'
+                       aria-required="true" aria-invalid="@Invalid("endDate")" aria-describedby="endDate-err" data-testid="leave-end-date" />
+                <FieldErr For="endDate" TestPrefix="leave" Message="@Err("endDate")" />
+            </div>
+
+            <div class="field field-check">
+                <label class="check">
+                    <input type="checkbox" checked="@_halfDay" disabled="@(!HalfDayAllowed)" @onchange="HalfDayChanged"
+                           aria-describedby="halfDay-err" data-testid="leave-half-day" />
+                    @L["field.halfDay"]
+                </label>
+                <span class="field-hint">@L["field.halfDayHint"]</span>
+                <FieldErr For="halfDay" TestPrefix="leave" Message="@Err("halfDay")" />
+            </div>
+        </div>
+
+        <div class="info-strip" aria-live="polite">
+            <div>
+                <span class="label">@L["field.workingDays"]</span>
+                <strong data-testid="leave-working-days">@(_days is null ? "—" : L.Number(_days.Value))</strong>
+            </div>
+            @if (_type is LeaveType.Annual or LeaveType.Sick)
+            {
+                <div>
+                    <span class="label">@L["field.availableBalance"]</span>
+                    <strong data-testid="leave-available-balance">@(_balance is null ? "—" : L.Number(_balance.Available))</strong>
+                </div>
+            }
+            else if (_type == LeaveType.Unpaid && _balance != null)
+            {
+                <div>
+                    <span class="label">@L["field.unpaidRemaining"]</span>
+                    <strong data-testid="leave-unpaid-remaining">@L.Number(_balance.Available)</strong>
+                </div>
+            }
+            @if (_holidays.Count > 0)
+            {
+                <div class="grow">
+                    <span class="label">@L["field.excludedHolidays"]</span>
+                    <ul class="inline-list" data-testid="leave-excluded-holidays">
+                        @foreach (var h in _holidays)
+                        {
+                            <li><bdi dir="ltr">@L.Date(h.Date)</bdi> — @h.Name(L.Lang)</li>
+                        }
+                    </ul>
+                </div>
+            }
+        </div>
+        <FieldErr For="days" TestPrefix="leave" Message="@Err("days")" />
+
+        <div class="field">
+            <label for="leave-reason">@L["field.reason"] @if (_type == LeaveType.Unpaid)
+                {
+                    <span class="req" aria-hidden="true">*</span>
+                }</label>
+            <textarea id="leave-reason" rows="3" maxlength="500" @bind="_reason" @bind:event="oninput" @bind:after="Changed" @onblur='() => Blur("reason")'
+                      aria-required="@(_type == LeaveType.Unpaid ? "true" : "false")" aria-invalid="@Invalid("reason")" aria-describedby="reason-err"
+                      data-testid="leave-reason"></textarea>
+            <div class="field-hint" data-testid="leave-reason-counter">@((_reason ?? "").Length) / 500</div>
+            <FieldErr For="reason" TestPrefix="leave" Message="@Err("reason")" />
+        </div>
+
+        <div class="field narrow">
+            <label for="leave-phone">@L["field.contactPhone"]</label>
+            <input id="leave-phone" type="tel" inputmode="numeric" dir="ltr" placeholder="01XXXXXXXXX" @bind="_phone" @bind:after="Changed" @onblur='() => Blur("contactPhone")'
+                   aria-invalid="@Invalid("contactPhone")" aria-describedby="contactPhone-err" data-testid="leave-contact-phone" />
+            <FieldErr For="contactPhone" TestPrefix="leave" Message="@Err("contactPhone")" />
+        </div>
+
+        <FileField P="leave" Required="@(_type == LeaveType.Sick && _days > 1)" Existing="ExistingFiles" Removed="RemovedIds" New="NewFiles"
+                   Error="@Err("attachments")" OnAdd="OnFilesSelected" OnRemoveExisting="RemoveExisting" OnRemoveNew="RemoveNew" />
+
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" @onclick="Cancel" data-testid="leave-cancel">@L["action.cancel"]</button>
+            <button type="button" class="btn btn-secondary" @onclick="() => SaveAsync(false)" disabled="@Busy" data-testid="leave-save-draft">@L["action.saveDraft"]</button>
+            <button type="submit" class="btn btn-primary" disabled="@Busy" data-testid="leave-submit">
+                @if (Busy)
+                {
+                    <span class="spinner" aria-hidden="true"></span>
+                }
+                @(Existing?.Status == RequestStatus.Returned ? L["action.resubmit"] : L["action.submit"])
+            </button>
+        </div>
+    </form>
+}
+
+@code {
+    protected override RequestType Type => RequestType.Leave;
+    protected override string P => "leave";
+
+    private LeaveType? _type;
+    private DateOnly? _start, _end;
+    private bool _halfDay;
+    private string? _reason, _phone;
+    private decimal? _days;
+    private BalanceInfo? _balance;
+    private IReadOnlyList<Holiday> _holidays = [];
+
+    private bool HalfDayAllowed => _type == LeaveType.Annual && _start.HasValue && _start == _end && Calendar.Current.IsWorkingDay(_start.Value);
+
+    protected override (LeaveInput?, OrderInput?, DocumentInput?) Inputs() =>
+        (new LeaveInput { LeaveType = _type, StartDate = _start, EndDate = _end, HalfDay = _halfDay, Reason = _reason, ContactPhone = _phone }, null, null);
+
+    protected override void LoadFrom(Request r)
+    {
+        var l = r.Leave!;
+        (_type, _start, _end, _halfDay, _reason, _phone) = (l.LeaveType, l.StartDate, l.EndDate, l.HalfDay, l.Reason, l.ContactPhone);
+    }
+
+    protected override Task OnLoadedAsync() => RecalcAsync();
+
+    private async Task RecalcAsync()
+    {
+        if (!HalfDayAllowed) _halfDay = false;
+        if (_start.HasValue && _end.HasValue && _end >= _start)
+        {
+            _days = Calendar.LeaveDays(_start.Value, _end.Value, _halfDay);
+            _holidays = Calendar.HolidaysBetween(_start.Value, _end.Value);
+        }
+        else
+        {
+            _days = null;
+            _holidays = [];
+        }
+        _balance = _type is null ? null : await Balances.GetAsync(Me.Id, (_start ?? Clock.Today).Year, _type.Value, RequestId);
+    }
+
+    private async Task TypeChanged(ChangeEventArgs e)
+    {
+        _type = Enum.TryParse<LeaveType>(e.Value?.ToString(), out var t) ? t : null;
+        await RecalcAsync();
+        await Changed();
+    }
+
+    private async Task StartChanged(ChangeEventArgs e)
+    {
+        _start = DateOnly.TryParse(e.Value?.ToString(), out var d) ? d : null;
+        if (_start.HasValue && _end is null) _end = _start;
+        await RecalcAsync();
+        await Changed();
+    }
+
+    private async Task EndChanged(ChangeEventArgs e)
+    {
+        _end = DateOnly.TryParse(e.Value?.ToString(), out var d) ? d : null;
+        await RecalcAsync();
+        await Changed();
+    }
+
+    private async Task HalfDayChanged(ChangeEventArgs e)
+    {
+        _halfDay = e.Value is true;
+        await RecalcAsync();
+        await Changed();
+    }
+}

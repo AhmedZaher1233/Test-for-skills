@@ -1,0 +1,39 @@
+@page "/profile"
+@inject LeaveBalanceService Balances
+@inject IClock Clock
+
+<PageTitle>@L["nav.profile"] · EROS</PageTitle>
+
+<div class="page-header"><h1>@L["nav.profile"]</h1></div>
+
+@if (_user is not null)
+{
+    <section class="card">
+        <dl class="dl dl-wide" data-testid="profile-details">
+            <dt>@L["field.employeeNo"]</dt><dd data-testid="profile-employee-no"><bdi dir="ltr">@_user.EmployeeNo</bdi></dd>
+            <dt>@L["field.nameEn"]</dt><dd data-testid="profile-name-en">@_user.NameEn</dd>
+            <dt>@L["field.nameAr"]</dt><dd data-testid="profile-name-ar" lang="ar">@(_user.NameAr ?? "—")</dd>
+            <dt>@L["field.email"]</dt><dd data-testid="profile-email"><bdi dir="ltr">@_user.Email</bdi></dd>
+            <dt>@L["col.department"]</dt><dd data-testid="profile-department">@_user.Department?.Name(L.Lang)</dd>
+            <dt>@L["field.jobTitle"]</dt><dd data-testid="profile-job-title">@_user.JobTitle</dd>
+            <dt>@L["field.manager"]</dt><dd data-testid="profile-manager">@(_user.Manager?.Name(L.Lang) ?? "—")</dd>
+            <dt>@L["field.hireDate"]</dt><dd data-testid="profile-hire-date"><bdi dir="ltr">@L.Date(_user.HireDate)</bdi></dd>
+            <dt>@L["field.role"]</dt><dd data-testid="profile-role">@L.E(_user.Role)</dd>
+        </dl>
+        <a class="btn btn-secondary" href="/profile/password" data-testid="profile-change-password"><Icon Name="lock" />@L["nav.changePassword"]</a>
+    </section>
+
+    <h2 class="section-title">@L.T("profile.balancesYear", ("year", Clock.Today.Year))</h2>
+    <BalanceCards Items="_balances" />
+}
+
+@code {
+    private User? _user;
+    private List<BalanceInfo> _balances = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await CurrentUser.RequireAsync();
+        _balances = await Balances.GetAllAsync(_user.Id, Clock.Today.Year);
+    }
+}

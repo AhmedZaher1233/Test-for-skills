@@ -1,0 +1,327 @@
+@implements IDisposable
+@using Microsoft.AspNetCore.WebUtilities
+@inject RequestQueryService Queries
+@inject UserAdminService Users
+@inject IJSRuntime JS
+
+<section class="filters card" aria-label="@L["filters.title"]" data-testid="@($"{P}-filters")">
+    <div class="filter-row">
+        <div class="field grow">
+            <label for="@($"{P}-q")">@L["filters.search"]</label>
+            <div class="input-icon">
+                <Icon Name="search" Size="16" />
+                <input id="@($"{P}-q")" type="search" @bind="_f.Q" @onkeydown="OnSearchKey" placeholder="@L["filters.searchPlaceholder"]"
+                       data-testid="@($"{P}-search")" />
+            </div>
+        </div>
+
+        <div class="field">
+            <span class="label">@L["filters.type"]</span>
+            <details class="multi" data-testid="@($"{P}-filter-type")">
+                <summary>@(_f.Types.Count == 0 ? L["filters.all"] : L.T("filters.selected", ("count", _f.Types.Count)))</summary>
+                <div class="multi-menu">
+                    @foreach (var t in Enum.GetValues<RequestType>())
+                    {
+                        <label class="check"><input type="checkbox" checked="@_f.Types.Contains(t)" @onchange="e => Toggle(_f.Types, t, e)"
+                                                    data-testid="@($"{P}-filter-type-{t.ToString().ToLowerInvariant()}")" /> @L.E(t)</label>
+                    }
+                </div>
+            </details>
+        </div>
+
+        <div class="field">
+            <span class="label">@L["filters.status"]</span>
+            <details class="multi" data-testid="@($"{P}-filter-status")">
+                <summary>@(_f.Statuses.Count == 0 ? L["filters.all"] : L.T("filters.selected", ("count", _f.Statuses.Count)))</summary>
+                <div class="multi-menu">
+                    @foreach (var s in Enum.GetValues<RequestStatus>().Where(s => Scope != "all" || s != RequestStatus.Draft))
+                    {
+                        <label class="check"><input type="checkbox" checked="@_f.Statuses.Contains(s)" @onchange="e => Toggle(_f.Statuses, s, e)"
+                                                    data-testid="@($"{P}-filter-status-{s.ToString().ToLowerInvariant()}")" /> @L.E(s)</label>
+                    }
+                </div>
+            </details>
+        </div>
+
+        <div class="field">
+            <label for="@($"{P}-from")">@L["filters.from"]</label>
+            <input id="@($"{P}-from")" type="date" @bind="_f.From" aria-invalid="@(HasErr("from") ? "true" : "false")" aria-describedby="from-err" data-testid="@($"{P}-from")" />
+        </div>
+        <div class="field">
+            <label for="@($"{P}-to")">@L["filters.to"]</label>
+            <input id="@($"{P}-to")" type="date" @bind="_f.To" data-testid="@($"{P}-to")" />
+        </div>
+
+        @if (Scope == "all")
+        {
+            <div class="field">
+                <label for="@($"{P}-dept")">@L["filters.department"]</label>
+                <select id="@($"{P}-dept")" @bind="_f.DepartmentId" data-testid="@($"{P}-filter-department")">
+                    <option value="">@L["filters.all"]</option>
+                    @foreach (var d in _departments)
+                    {
+                        <option value="@d.Id">@d.Name(L.Lang)</option>
+                    }
+                </select>
+            </div>
+            <div class="field">
+                <label for="@($"{P}-emp")">@L["filters.employee"]</label>
+                <input id="@($"{P}-emp")" type="text" @bind="_f.Employee" @onkeydown="OnSearchKey" placeholder="@L["filters.employeePlaceholder"]"
+                       data-testid="@($"{P}-filter-employee")" />
+            </div>
+        }
+    </div>
+    <FieldErr For="from" TestPrefix="@P" Message="@Err("from")" />
+    <div class="filter-actions">
+        <button class="btn btn-primary" @onclick="Apply" data-testid="@($"{P}-apply")">@L["filters.apply"]</button>
+        <button class="btn btn-secondary" @onclick="Clear" data-testid="@($"{P}-clear")">@L["filters.clear"]</button>
+        @if (Scope == "all")
+        {
+            <button class="btn btn-secondary" @onclick="Export" disabled="@_exporting" data-testid="@($"{P}-export")">
+                @if (_exporting)
+                {
+                    <span class="spinner" aria-hidden="true"></span>
+                }
+                <Icon Name="download" />@L["action.exportCsv"]
+            </button>
+        }
+    </div>
+</section>
+
+<section class="card table-card">
+    @if (_result is null)
+    {
+        <div class="page-loading" aria-busy="true"></div>
+    }
+    else if (_result.Total == 0)
+    {
+        <div class="empty-state" data-testid="@($"{P}-empty")">
+            <p>@L["list.noMatch"]</p>
+            <button class="btn btn-secondary" @onclick="Clear" data-testid="@($"{P}-empty-clear")">@L["filters.clear"]</button>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table" data-testid="@($"{P}-table")">
+                <thead>
+                    <tr>
+                        <SortHeader Field="requestNo" Label="@L["col.requestNo"]" Sort="_f.Sort" Desc="_f.Desc" OnSort="SortBy" TestPrefix="@P" />
+                        <th scope="col">@L["col.type"]</th>
+                        @if (Scope == "all")
+                        {
+                            <th scope="col">@L["col.employee"]</th>
+                            <th scope="col">@L["col.department"]</th>
+                        }
+                        <th scope="col">@L["col.summary"]</th>
+                        <SortHeader Field="submittedAt" Label="@L["col.submittedOn"]" Sort="_f.Sort" Desc="_f.Desc" OnSort="SortBy" TestPrefix="@P" />
+                        <SortHeader Field="status" Label="@L["col.status"]" Sort="_f.Sort" Desc="_f.Desc" OnSort="SortBy" TestPrefix="@P" />
+                        <th scope="col">@L["col.currentApprover"]</th>
+                        <th scope="col"><span class="sr-only">@L["col.actions"]</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in _result.Items)
+                    {
+                        <tr data-testid="@($"{P}-row-{r.RequestNo}")">
+                            <td data-label="@L["col.requestNo"]"><a href="@($"/requests/{r.Id}")" data-testid="@($"{P}-link-{r.RequestNo}")"><bdi dir="ltr" class="req-no">@r.RequestNo</bdi></a></td>
+                            <td data-label="@L["col.type"]">@L.E(r.Type)</td>
+                            @if (Scope == "all")
+                            {
+                                <td data-label="@L["col.employee"]">@Fmt.Name(L, r.OwnerNameEn, r.OwnerNameAr) <span class="muted">(<bdi dir="ltr">@r.OwnerEmployeeNo</bdi>)</span></td>
+                                <td data-label="@L["col.department"]">@(L.IsRtl ? r.DepartmentAr : r.DepartmentEn)</td>
+                            }
+                            <td data-label="@L["col.summary"]">@Fmt.Summary(L, r)</td>
+                            <td data-label="@L["col.submittedOn"]"><bdi dir="ltr">@(r.SubmittedAt is null ? "—" : L.Date(r.SubmittedAt))</bdi></td>
+                            <td data-label="@L["col.status"]"><StatusBadge Status="r.Status" TestId="@($"{P}-status-{r.RequestNo}")" /></td>
+                            <td data-label="@L["col.currentApprover"]">@Fmt.Approver(L, r)</td>
+                            <td class="row-actions">
+                                <a class="btn btn-sm btn-secondary" href="@($"/requests/{r.Id}")" data-testid="@($"{P}-view-{r.RequestNo}")">@L["action.view"]</a>
+                                @if (Scope == "mine" && r.Status is RequestStatus.Draft or RequestStatus.Returned)
+                                {
+                                    <a class="btn btn-sm btn-secondary" href="@($"/requests/{r.Id}/edit")" data-testid="@($"{P}-edit-{r.RequestNo}")">@L["action.edit"]</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="_result.Page" PageSize="_result.PageSize" Total="_result.Total" Prefix="@P" OnChange="PageChanged" />
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Scope { get; set; } = "mine";
+    [Parameter] public string BasePath { get; set; } = "/requests";
+    [Parameter] public string P { get; set; } = "requests";
+
+    private sealed class FilterState
+    {
+        public string? Q { get; set; }
+        public List<RequestType> Types { get; set; } = [];
+        public List<RequestStatus> Statuses { get; set; } = [];
+        public DateOnly? From { get; set; }
+        public DateOnly? To { get; set; }
+        public int? DepartmentId { get; set; }
+        public string? Employee { get; set; }
+        public string Sort { get; set; } = "submittedAt";
+        public bool Desc { get; set; } = true;
+        public int Page { get; set; } = 1;
+        public int PageSize { get; set; } = 10;
+    }
+
+    private FilterState _f = new();
+    private PagedResult<RequestRow>? _result;
+    private List<Department> _departments = [];
+    private bool _exporting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Nav.LocationChanged += OnLocationChanged;
+        if (Scope == "all") _departments = await Users.DepartmentsAsync();
+        ParseUrl();
+        await LoadAsync();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (!new Uri(e.Location).AbsolutePath.Equals(BasePath, StringComparison.OrdinalIgnoreCase)) return;
+        _ = InvokeAsync(async () =>
+        {
+            ParseUrl();
+            await LoadAsync();
+            StateHasChanged();
+        });
+    }
+
+    private void ParseUrl()
+    {
+        var q = Fmt.ParseQuery(Nav.Uri);
+        static T? E<T>(string s) where T : struct, Enum => Enum.TryParse<T>(s.Replace("_", ""), true, out var v) ? v : null;
+        static IEnumerable<string> Split(string? s) => (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        static DateOnly? D(string? s) => DateOnly.TryParseExact(s, "yyyy-MM-dd", out var d) ? d : null;
+        _f = new FilterState
+        {
+            Q = q.GetValueOrDefault("q"),
+            Types = Split(q.GetValueOrDefault("type")).Select(E<RequestType>).Where(x => x.HasValue).Select(x => x!.Value).ToList(),
+            Statuses = Split(q.GetValueOrDefault("status")).Select(E<RequestStatus>).Where(x => x.HasValue).Select(x => x!.Value).ToList(),
+            From = D(q.GetValueOrDefault("from")),
+            To = D(q.GetValueOrDefault("to")),
+            DepartmentId = int.TryParse(q.GetValueOrDefault("department"), out var dep) ? dep : null,
+            Employee = q.GetValueOrDefault("employee"),
+            Sort = q.GetValueOrDefault("sort") is { Length: > 0 } s ? s : "submittedAt",
+            Desc = q.GetValueOrDefault("dir") != "asc",
+            Page = int.TryParse(q.GetValueOrDefault("page"), out var p) && p > 0 ? p : 1,
+            PageSize = int.TryParse(q.GetValueOrDefault("size"), out var ps) && RequestQueryService.PageSizes.Contains(ps) ? ps : 10,
+        };
+    }
+
+    private RequestQuery ToQuery() => new()
+    {
+        Scope = Scope, Q = _f.Q, Types = _f.Types, Statuses = _f.Statuses, From = _f.From, To = _f.To,
+        DepartmentId = _f.DepartmentId, Employee = _f.Employee, Sort = _f.Sort, Desc = _f.Desc, Page = _f.Page, PageSize = _f.PageSize
+    };
+
+    private async Task LoadAsync()
+    {
+        Errors.Clear();
+        try
+        {
+            _result = await Queries.ListAsync(ToQuery());
+            if (_result.Total > 0 && _result.Items.Count == 0 && _f.Page > 1)
+            {
+                _f.Page = (int)Math.Ceiling(_result.Total / (double)_result.PageSize);
+                _result = await Queries.ListAsync(ToQuery());
+            }
+        }
+        catch (AppException ex) when (ex.Details.Count > 0)
+        {
+            SetErrors(ex);
+            _result ??= new PagedResult<RequestRow>([], 1, _f.PageSize, 0);
+        }
+    }
+
+    private static string Snake(Enum e) => string.Concat(e.ToString().Select((c, i) => i > 0 && char.IsUpper(c) ? "_" + c : c.ToString())).ToUpperInvariant();
+
+    private void Navigate()
+    {
+        var p = new Dictionary<string, string?>();
+        if (!string.IsNullOrWhiteSpace(_f.Q)) p["q"] = _f.Q.Trim();
+        if (_f.Types.Count > 0) p["type"] = string.Join(',', _f.Types.Select(t => Snake(t)));
+        if (_f.Statuses.Count > 0) p["status"] = string.Join(',', _f.Statuses.Select(s => Snake(s)));
+        if (_f.From.HasValue) p["from"] = _f.From.Value.ToString("yyyy-MM-dd");
+        if (_f.To.HasValue) p["to"] = _f.To.Value.ToString("yyyy-MM-dd");
+        if (_f.DepartmentId.HasValue) p["department"] = _f.DepartmentId.ToString();
+        if (!string.IsNullOrWhiteSpace(_f.Employee)) p["employee"] = _f.Employee.Trim();
+        if (_f.Sort != "submittedAt") p["sort"] = _f.Sort;
+        if (!_f.Desc) p["dir"] = "asc";
+        if (_f.Page > 1) p["page"] = _f.Page.ToString();
+        if (_f.PageSize != 10) p["size"] = _f.PageSize.ToString();
+        var url = QueryHelpers.AddQueryString(BasePath, p);
+        if (Nav.ToAbsoluteUri(url).ToString() == Nav.Uri) _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+        else Nav.NavigateTo(url);
+    }
+
+    private void Apply()
+    {
+        Errors.Clear();
+        if (_f.From.HasValue && _f.To.HasValue && _f.From > _f.To)
+        {
+            Errors["from"] = L["val.fromAfterTo"];
+            return;
+        }
+        _f.Page = 1;
+        Navigate();
+    }
+
+    private void Clear()
+    {
+        _f = new FilterState { PageSize = _f.PageSize };
+        Errors.Clear();
+        Navigate();
+    }
+
+    private void OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") Apply();
+    }
+
+    private static void Toggle<T>(List<T> list, T value, ChangeEventArgs e)
+    {
+        if (e.Value is true) { if (!list.Contains(value)) list.Add(value); }
+        else list.Remove(value);
+    }
+
+    private void SortBy(string field)
+    {
+        if (_f.Sort == field) _f.Desc = !_f.Desc;
+        else { _f.Sort = field; _f.Desc = field == "submittedAt"; }
+        _f.Page = 1;
+        Navigate();
+    }
+
+    private void PageChanged((int Page, int PageSize) p)
+    {
+        _f.Page = p.PageSize != _f.PageSize ? 1 : p.Page;
+        _f.PageSize = p.PageSize;
+        Navigate();
+    }
+
+    private async Task Export()
+    {
+        _exporting = true;
+        try
+        {
+            var q = ToQuery();
+            await Try(async () =>
+            {
+                var bytes = await Queries.ExportCsvAsync(q, L.Lang);
+                await JS.InvokeVoidAsync("eros.download", $"eros-requests-{DateTime.UtcNow:yyyyMMdd-HHmm}.csv", "text/csv;charset=utf-8", Convert.ToBase64String(bytes));
+            });
+        }
+        finally { _exporting = false; }
+    }
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+}

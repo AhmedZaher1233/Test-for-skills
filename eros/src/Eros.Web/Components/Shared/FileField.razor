@@ -1,0 +1,55 @@
+@inherits ErosComponent
+<div class="field">
+    <span class="label" id="@($"{P}-attachments-label")">
+        @L["field.attachments"] @if (Required)
+        {
+            <span class="req" aria-hidden="true">*</span>
+        }
+    </span>
+    <div class="file-drop">
+        <InputFile id="@($"{P}-attachments")" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                   OnChange="OnAdd" disabled="@(Count >= FileStore.MaxFilesPerRequest)" aria-labelledby="@($"{P}-attachments-label")"
+                   aria-describedby="attachments-err" data-testid="@($"{P}-attachments")" />
+        <span class="field-hint">@L.T("field.attachmentsHint", ("max", FileStore.MaxFilesPerRequest))</span>
+    </div>
+    @if (Existing.Any(a => !Removed.Contains(a.Id)) || New.Count > 0)
+    {
+        <ul class="file-list" data-testid="@($"{P}-attachment-list")">
+            @foreach (var a in Existing.Where(a => !Removed.Contains(a.Id)))
+            {
+                <li data-testid="@($"{P}-attachment-{a.FileName}")">
+                    <Icon Name="paperclip" Size="16" />
+                    <span class="file-name">@a.FileName</span>
+                    <span class="muted">@Fmt.FileSize(a.SizeBytes)</span>
+                    <button type="button" class="link-btn danger" @onclick="() => OnRemoveExisting.InvokeAsync(a.Id)"
+                            aria-label="@L.T("action.removeFile", ("name", a.FileName))" data-testid="@($"{P}-remove-attachment-{a.FileName}")">@L["action.remove"]</button>
+                </li>
+            }
+            @foreach (var f in New)
+            {
+                <li data-testid="@($"{P}-attachment-{f.Upload.FileName}")">
+                    <Icon Name="paperclip" Size="16" />
+                    <span class="file-name">@f.Upload.FileName</span>
+                    <span class="muted">@Fmt.FileSize(f.Upload.Content.LongLength)</span>
+                    <button type="button" class="link-btn danger" @onclick="() => OnRemoveNew.InvokeAsync(f.Key)"
+                            aria-label="@L.T("action.removeFile", ("name", f.Upload.FileName))" data-testid="@($"{P}-remove-attachment-{f.Upload.FileName}")">@L["action.remove"]</button>
+                </li>
+            }
+        </ul>
+    }
+    <FieldErr For="attachments" TestPrefix="@P" Message="@Error" />
+</div>
+
+@code {
+    [Parameter] public string P { get; set; } = "form";
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public IReadOnlyList<Attachment> Existing { get; set; } = [];
+    [Parameter] public IReadOnlyList<int> Removed { get; set; } = [];
+    [Parameter] public IReadOnlyList<PendingFile> New { get; set; } = [];
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback<InputFileChangeEventArgs> OnAdd { get; set; }
+    [Parameter] public EventCallback<int> OnRemoveExisting { get; set; }
+    [Parameter] public EventCallback<Guid> OnRemoveNew { get; set; }
+
+    private int Count => Existing.Count(a => !Removed.Contains(a.Id)) + New.Count;
+}

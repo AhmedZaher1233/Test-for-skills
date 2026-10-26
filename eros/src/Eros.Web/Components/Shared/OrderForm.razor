@@ -1,0 +1,276 @@
+@inherits RequestFormBase
+@inject CatalogService Catalog
+
+<NavigationLock OnBeforeInternalNavigation="OnBeforeInternalNavigation" ConfirmExternalNavigation="Dirty" />
+
+@if (!Loaded)
+{
+    <div class="page-loading" aria-busy="true"></div>
+}
+else
+{
+    @if (Existing?.Status == RequestStatus.Returned && !string.IsNullOrEmpty(Existing.ReturnComment))
+    {
+        <div class="alert alert-warning" role="status" data-testid="returned-banner"><strong>@L["details.returnedBy"]</strong> @Existing.ReturnComment</div>
+    }
+    <form class="card form" @onsubmit="() => SaveAsync(true)" @onsubmit:preventDefault novalidate data-testid="order-form">
+        <h2 class="form-section">@L["order.items"] <span class="req" aria-hidden="true">*</span></h2>
+        <div class="table-wrap">
+            <table class="table lines-table" data-testid="order-lines">
+                <thead>
+                    <tr>
+                        <th scope="col">@L["col.item"]</th>
+                        <th scope="col" class="num">@L["col.unitPrice"]</th>
+                        <th scope="col" class="num">@L["col.quantity"]</th>
+                        <th scope="col" class="num">@L["col.lineTotal"]</th>
+                        <th scope="col"><span class="sr-only">@L["col.actions"]</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < _lines.Count; i++)
+                    {
+                        var idx = i;
+                        var line = _lines[idx];
+                        var item = ItemOf(line);
+                        <tr data-testid="@($"order-line-{idx}")">
+                            <td data-label="@L["col.item"]">
+                                <div class="combo">
+                                    <input type="text" role="combobox" aria-autocomplete="list" aria-expanded="@(line.Open ? "true" : "false")"
+                                           aria-controls="@($"order-line-{idx}-options")" aria-label="@L["col.item"]"
+                                           aria-invalid="@Invalid($"lines[{idx}].item")" aria-describedby="@($"lines[{idx}].item-err")"
+                                           value="@line.Text" placeholder="@L["order.searchItem"]" autocomplete="off"
+                                           @oninput="e => Search(line, e)" @onfocus="() => line.Open = true" @onblur="() => CloseCombo(line)"
+                                           data-testid="@($"order-line-{idx}-item")" />
+                                    @if (line.Open && (line.Text?.Trim().Length ?? 0) >= 2 && line.ItemId is null)
+                                    {
+                                        var matches = Matches(line.Text!);
+                                        <ul class="combo-list" role="listbox" id="@($"order-line-{idx}-options")" data-testid="@($"order-line-{idx}-options")">
+                                            @if (matches.Count == 0)
+                                            {
+                                                <li class="muted combo-empty">@L["order.noItems"]</li>
+                                            }
+                                            @foreach (var m in matches)
+                                            {
+                                                <li role="option" aria-selected="false" @onmousedown="() => Pick(line, m)" @onmousedown:preventDefault
+                                                    data-testid="@($"order-item-option-{m.Code}")">
+                                                    <bdi dir="ltr">@m.Code</bdi> — @m.Name(L.Lang) <span class="muted">@L.Money(m.UnitPrice)</span>
+                                                </li>
+                                            }
+                                        </ul>
+                                    }
+                                </div>
+                                <FieldErr For="@($"lines[{idx}].item")" TestPrefix="order" Message="@Err($"lines[{idx}].item")" />
+                            </td>
+                            <td class="num" data-label="@L["col.unitPrice"]" data-testid="@($"order-line-{idx}-unit-price")">@(item is null ? "—" : L.Money(item.UnitPrice))</td>
+                            <td class="num" data-label="@L["col.quantity"]">
+                                <input type="number" class="qty" min="1" max="@(item?.MaxPerOrder ?? 10)" step="1" inputmode="numeric"
+                                       value="@line.Quantity?.ToString(Loc.Inv)" @onchange="e => QtyChanged(line, e)"
+                                       aria-label="@L["col.quantity"]" aria-invalid="@Invalid($"lines[{idx}].quantity")" aria-describedby="@($"lines[{idx}].quantity-err")"
+                                       data-testid="@($"order-line-{idx}-quantity")" />
+                                <FieldErr For="@($"lines[{idx}].quantity")" TestPrefix="order" Message="@Err($"lines[{idx}].quantity")" />
+                            </td>
+                            <td class="num" data-label="@L["col.lineTotal"]" data-testid="@($"order-line-{idx}-total")">@L.Money(LineTotal(line))</td>
+                            <td class="row-actions">
+                                <button type="button" class="icon-btn" @onclick="() => RemoveLine(idx)" aria-label="@L["order.removeLine"]" data-testid="@($"order-line-{idx}-remove")">
+                                    <Icon Name="trash" />
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <FieldErr For="lines" TestPrefix="order" Message="@Err("lines")" />
+        <button type="button" class="btn btn-secondary" @onclick="AddLine" disabled="@(_lines.Count >= OrderMath.MaxLines)" data-testid="order-add-item">
+            <Icon Name="plus" />@L["order.addItem"]
+        </button>
+
+        <dl class="totals" aria-live="polite">
+            <dt>@L["order.subtotal"]</dt><dd data-testid="order-subtotal">@L.Money(Totals.Subtotal)</dd>
+            <dt>@L["order.vat"]</dt><dd data-testid="order-vat">@L.Money(Totals.Vat)</dd>
+            <dt class="total">@L["order.total"]</dt><dd class="total" data-testid="order-total">@L.Money(Totals.Total)</dd>
+        </dl>
+        <FieldErr For="total" TestPrefix="order" Message="@Err("total")" />
+
+        <div class="form-grid">
+            <div class="field">
+                <label for="order-location">@L["field.deliveryLocation"] <span class="req" aria-hidden="true">*</span></label>
+                <select id="order-location" value="@(_location?.ToString() ?? "")" @onchange="LocationChanged" @onblur='() => Blur("location")'
+                        aria-required="true" aria-invalid="@Invalid("location")" aria-describedby="location-err" data-testid="order-delivery-location">
+                    <option value="">@L["field.select"]</option>
+                    @foreach (var loc in Enum.GetValues<DeliveryLocation>())
+                    {
+                        <option value="@loc">@L.E(loc)</option>
+                    }
+                </select>
+                <FieldErr For="location" TestPrefix="order" Message="@Err("location")" />
+            </div>
+            <div class="field">
+                <label for="order-needed-by">@L["field.neededBy"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="order-needed-by" type="date" value="@_neededBy?.ToString("yyyy-MM-dd")" @onchange="NeededByChanged" @onblur='() => Blur("neededBy")'
+                       aria-required="true" aria-invalid="@Invalid("neededBy")" aria-describedby="neededBy-err" data-testid="order-needed-by" />
+                <FieldErr For="neededBy" TestPrefix="order" Message="@Err("neededBy")" />
+            </div>
+        </div>
+
+        @if (_location == DeliveryLocation.Remote)
+        {
+            <div class="field">
+                <label for="order-home-address">@L["field.homeAddress"] <span class="req" aria-hidden="true">*</span></label>
+                <textarea id="order-home-address" rows="2" maxlength="200" @bind="_homeAddress" @bind:event="oninput" @bind:after="Changed" @onblur='() => Blur("homeAddress")'
+                          aria-required="true" aria-invalid="@Invalid("homeAddress")" aria-describedby="homeAddress-err" data-testid="order-home-address"></textarea>
+                <div class="field-hint">@((_homeAddress ?? "").Length) / 200</div>
+                <FieldErr For="homeAddress" TestPrefix="order" Message="@Err("homeAddress")" />
+            </div>
+        }
+
+        <div class="field">
+            <label for="order-justification">@L["field.justification"] @if (Totals.Total > OrderMath.JustificationThreshold)
+                {
+                    <span class="req" aria-hidden="true">*</span>
+                }</label>
+            <textarea id="order-justification" rows="3" maxlength="1000" @bind="_justification" @bind:event="oninput" @bind:after="Changed" @onblur='() => Blur("justification")'
+                      aria-required="@(Totals.Total > OrderMath.JustificationThreshold ? "true" : "false")" aria-invalid="@Invalid("justification")"
+                      aria-describedby="justification-err" data-testid="order-justification"></textarea>
+            <div class="field-hint" data-testid="order-justification-counter">@((_justification ?? "").Length) / 1000</div>
+            <FieldErr For="justification" TestPrefix="order" Message="@Err("justification")" />
+        </div>
+
+        <FileField P="order" Existing="ExistingFiles" Removed="RemovedIds" New="NewFiles" Error="@Err("attachments")"
+                   OnAdd="OnFilesSelected" OnRemoveExisting="RemoveExisting" OnRemoveNew="RemoveNew" />
+
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" @onclick="Cancel" data-testid="order-cancel">@L["action.cancel"]</button>
+            <button type="button" class="btn btn-secondary" @onclick="() => SaveAsync(false)" disabled="@Busy" data-testid="order-save-draft">@L["action.saveDraft"]</button>
+            <button type="submit" class="btn btn-primary" disabled="@Busy" data-testid="order-submit">
+                @if (Busy)
+                {
+                    <span class="spinner" aria-hidden="true"></span>
+                }
+                @(Existing?.Status == RequestStatus.Returned ? L["action.resubmit"] : L["action.submit"])
+            </button>
+        </div>
+    </form>
+}
+
+@code {
+    protected override RequestType Type => RequestType.Order;
+    protected override string P => "order";
+
+    private sealed class Line
+    {
+        public int? ItemId { get; set; }
+        public string? Text { get; set; }
+        public decimal? Quantity { get; set; } = 1;
+        public bool Open { get; set; }
+    }
+
+    private List<CatalogItem> _catalog = [];
+    private readonly List<Line> _lines = [];
+    private DeliveryLocation? _location;
+    private DateOnly? _neededBy;
+    private string? _homeAddress, _justification;
+
+    private (decimal Subtotal, decimal Vat, decimal Total) Totals =>
+        OrderMath.Totals(_lines.Select(l => (ItemOf(l)?.UnitPrice ?? 0m, ValidQty(l))));
+
+    private CatalogItem? ItemOf(Line l) => l.ItemId is { } id ? _catalog.FirstOrDefault(c => c.Id == id) : null;
+    private static int ValidQty(Line l) => l.Quantity is { } q && q == decimal.Truncate(q) && q is > 0 and <= 1000 ? (int)q : 0;
+    private decimal LineTotal(Line l) => (ItemOf(l)?.UnitPrice ?? 0m) * ValidQty(l);
+
+    protected override async Task OnLoadedAsync()
+    {
+        _catalog = await Catalog.ListAsync(activeOnly: false);
+        if (Existing is null) _lines.Add(new Line());
+        foreach (var l in _lines.Where(l => l.ItemId.HasValue)) l.Text = Label(ItemOf(l));
+    }
+
+    protected override void LoadFrom(Request r)
+    {
+        var o = r.Order!;
+        (_location, _neededBy, _homeAddress, _justification) = (o.Location, o.NeededBy, o.HomeAddress, o.Justification);
+        foreach (var l in r.Lines.OrderBy(l => l.Id)) _lines.Add(new Line { ItemId = l.CatalogItemId, Quantity = l.Quantity });
+    }
+
+    protected override (LeaveInput?, OrderInput?, DocumentInput?) Inputs() => (null, new OrderInput
+    {
+        Lines = _lines.Select(l => new OrderLineInput { CatalogItemId = l.ItemId, Quantity = l.Quantity }).ToList(),
+        Location = _location, NeededBy = _neededBy, HomeAddress = _homeAddress, Justification = _justification
+    }, null);
+
+    private string Label(CatalogItem? c) => c is null ? "" : $"{c.Code} — {c.Name(L.Lang)}";
+
+    private List<CatalogItem> Matches(string text)
+    {
+        var t = text.Trim();
+        return _catalog.Where(c => c.Active && (c.Code.Contains(t, StringComparison.OrdinalIgnoreCase)
+                                               || c.NameEn.Contains(t, StringComparison.OrdinalIgnoreCase)
+                                               || c.NameAr.Contains(t, StringComparison.OrdinalIgnoreCase))).Take(10).ToList();
+    }
+
+    private void Search(Line line, ChangeEventArgs e)
+    {
+        line.Text = e.Value?.ToString();
+        line.ItemId = null;
+        line.Open = true;
+        Dirty = true;
+    }
+
+    private async Task Pick(Line line, CatalogItem item)
+    {
+        line.Open = false;
+        var idx = _lines.IndexOf(line);
+        Errors.Remove($"lines[{idx}].item");
+        if (_lines.Any(l => l != line && l.ItemId == item.Id))
+        {
+            line.Text = Label(item);
+            Errors[$"lines[{idx}].item"] = L["MSG-33"];
+            line.ItemId = null;
+            return;
+        }
+        line.ItemId = item.Id;
+        line.Text = Label(item);
+        line.Quantity ??= 1;
+        await Changed();
+    }
+
+    private async Task CloseCombo(Line line)
+    {
+        await Task.Delay(150);
+        line.Open = false;
+        await Blur("lines");
+    }
+
+    private async Task QtyChanged(Line line, ChangeEventArgs e)
+    {
+        line.Quantity = decimal.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Number, Loc.Inv, out var q) ? q : null;
+        Touched.Add("lines");
+        await Changed();
+    }
+
+    private async Task AddLine()
+    {
+        if (_lines.Count >= OrderMath.MaxLines) return;
+        _lines.Add(new Line());
+        Dirty = true;
+        await Task.CompletedTask;
+    }
+
+    private async Task RemoveLine(int idx)
+    {
+        _lines.RemoveAt(idx);
+        await Changed();
+    }
+
+    private async Task LocationChanged(ChangeEventArgs e)
+    {
+        _location = Enum.TryParse<DeliveryLocation>(e.Value?.ToString(), out var l) ? l : null;
+        await Changed();
+    }
+
+    private async Task NeededByChanged(ChangeEventArgs e)
+    {
+        _neededBy = DateOnly.TryParse(e.Value?.ToString(), out var d) ? d : null;
+        await Changed();
+    }
+}

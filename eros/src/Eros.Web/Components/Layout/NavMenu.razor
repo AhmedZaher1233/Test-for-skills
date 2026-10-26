@@ -1,0 +1,94 @@
+@implements IDisposable
+@inject RequestQueryService Queries
+@inject AppEvents Events
+
+<nav class="nav">
+    <NavLink class="nav-item" href="/" Match="NavLinkMatch.All" data-testid="nav-dashboard" @onclick="OnNavigate">
+        <Icon Name="home" /><span class="nav-text">@L["nav.dashboard"]</span>
+    </NavLink>
+    <NavLink class="nav-item" href="/requests" Match="NavLinkMatch.All" data-testid="nav-my-requests" @onclick="OnNavigate">
+        <Icon Name="list" /><span class="nav-text">@L["nav.myRequests"]</span>
+    </NavLink>
+
+    <div class="nav-group">
+        <span class="nav-group-title"><Icon Name="plus" /><span class="nav-text">@L["nav.newRequest"]</span></span>
+        <NavLink class="nav-item nav-sub" href="/requests/leave/new" data-testid="nav-new-leave" @onclick="OnNavigate">
+            <Icon Name="calendar" /><span class="nav-text">@L["RequestType.Leave"]</span>
+        </NavLink>
+        <NavLink class="nav-item nav-sub" href="/requests/order/new" data-testid="nav-new-order" @onclick="OnNavigate">
+            <Icon Name="box" /><span class="nav-text">@L["RequestType.Order"]</span>
+        </NavLink>
+        <NavLink class="nav-item nav-sub" href="/requests/document/new" data-testid="nav-new-document" @onclick="OnNavigate">
+            <Icon Name="file" /><span class="nav-text">@L["RequestType.Document"]</span>
+        </NavLink>
+    </div>
+
+    @if (User.Role != Role.Employee)
+    {
+        <NavLink class="nav-item" href="/approvals" data-testid="nav-approvals" @onclick="OnNavigate">
+            <Icon Name="inbox" /><span class="nav-text">@L["nav.approvals"]</span>
+            @if (_waiting > 0)
+            {
+                <span class="count-badge" data-testid="nav-approvals-badge" aria-label="@L.T("nav.waitingCount", ("count", _waiting))">@_waiting</span>
+            }
+        </NavLink>
+    }
+    @if (User.Role is Role.HrOfficer or Role.Admin)
+    {
+        <NavLink class="nav-item" href="/all-requests" data-testid="nav-all-requests" @onclick="OnNavigate">
+            <Icon Name="grid" /><span class="nav-text">@L["nav.allRequests"]</span>
+        </NavLink>
+        <div class="nav-group">
+            <span class="nav-group-title"><Icon Name="cog" /><span class="nav-text">@L["nav.admin"]</span></span>
+            @if (User.Role == Role.Admin)
+            {
+                <NavLink class="nav-item nav-sub" href="/admin/users" data-testid="nav-admin-users" @onclick="OnNavigate">
+                    <Icon Name="users" /><span class="nav-text">@L["nav.users"]</span>
+                </NavLink>
+                <NavLink class="nav-item nav-sub" href="/admin/catalog" data-testid="nav-admin-catalog" @onclick="OnNavigate">
+                    <Icon Name="box" /><span class="nav-text">@L["nav.catalog"]</span>
+                </NavLink>
+            }
+            <NavLink class="nav-item nav-sub" href="/admin/holidays" data-testid="nav-admin-holidays" @onclick="OnNavigate">
+                <Icon Name="calendar" /><span class="nav-text">@L["nav.holidays"]</span>
+            </NavLink>
+            @if (User.Role == Role.Admin)
+            {
+                <NavLink class="nav-item nav-sub" href="/admin/jobs" data-testid="nav-admin-jobs" @onclick="OnNavigate">
+                    <Icon Name="clock" /><span class="nav-text">@L["nav.jobs"]</span>
+                </NavLink>
+            }
+        </div>
+    }
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public User User { get; set; } = default!;
+    [Parameter] public EventCallback OnNavigate { get; set; }
+
+    private int _waiting;
+    private Timer? _timer;
+
+    protected override void OnInitialized()
+    {
+        if (User.Role == Role.Employee) return;
+        Events.RequestsChanged += Refresh;
+        _timer = new Timer(_ => Refresh(), null, TimeSpan.Zero, TimeSpan.FromSeconds(60));
+    }
+
+    private void Refresh() => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            _waiting = await Queries.CountWaitingAsync();
+            StateHasChanged();
+        }
+        catch (Exception) { /* session ended: the page handles it on the next action */ }
+    });
+
+    public void Dispose()
+    {
+        Events.RequestsChanged -= Refresh;
+        _timer?.Dispose();
+    }
+}

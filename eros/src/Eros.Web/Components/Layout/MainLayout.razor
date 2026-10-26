@@ -1,0 +1,121 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject Loc L
+@inject CurrentUser CurrentUser
+@inject AuthService Auth
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<CascadingValue Value="_langState">
+    @if (_user is null)
+    {
+        @if (_ready)
+        {
+            @Body
+        }
+    }
+    else
+    {
+        <div class="shell @(_navOpen ? "nav-open" : "") @(_collapsed ? "nav-collapsed" : "")" dir="@L.Dir" lang="@L.Lang">
+            <a class="skip-link" href="#main">@L["a11y.skip"]</a>
+            <header class="topbar" data-testid="topbar">
+                <button class="icon-btn burger" @onclick="ToggleNav" aria-label="@L["nav.toggle"]" aria-expanded="@(_navOpen ? "true" : "false")"
+                        aria-controls="sidebar" data-testid="nav-toggle">
+                    <Icon Name="menu" Size="22" />
+                </button>
+                <a class="logo" href="/" data-testid="logo">EROS</a>
+                <div class="topbar-spacer"></div>
+                <div class="lang-switch" role="group" aria-label="@L["lang.label"]">
+                    <button class="@(L.Lang == "en" ? "active" : "")" aria-pressed="@(L.Lang == "en" ? "true" : "false")" lang="en"
+                            @onclick='() => SetLang("en")' data-testid="lang-en">EN</button>
+                    <span aria-hidden="true">|</span>
+                    <button class="@(L.Lang == "ar" ? "active" : "")" aria-pressed="@(L.Lang == "ar" ? "true" : "false")" lang="ar"
+                            @onclick='() => SetLang("ar")' data-testid="lang-ar">عربي</button>
+                </div>
+                <NotificationBell />
+                <UserMenu User="_user" />
+            </header>
+
+            <aside class="sidebar" id="sidebar" data-testid="sidebar" aria-label="@L["nav.label"]">
+                <div class="sidebar-inner">
+                    <NavMenu User="_user" OnNavigate="CloseNav" />
+                    <button class="sidebar-collapse" @onclick="() => _collapsed = !_collapsed" data-testid="nav-collapse"
+                            aria-label="@L["nav.collapse"]" aria-pressed="@(_collapsed ? "true" : "false")">
+                        <Icon Name="@(_collapsed ? "chevron-right" : "chevron-left")" Directional="true" />
+                    </button>
+                </div>
+            </aside>
+            <div class="backdrop" @onclick="CloseNav"></div>
+
+            <main id="main" class="content" tabindex="-1">
+                <AppErrorBoundary @ref="_boundary">
+                    @Body
+                </AppErrorBoundary>
+            </main>
+            <Toasts />
+        </div>
+    }
+</CascadingValue>
+
+@code {
+    private User? _user;
+    private bool _ready;
+    private bool _navOpen;
+    private bool _collapsed;
+    private LangState _langState = new("en");
+    private AppErrorBoundary? _boundary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await CurrentUser.PeekAsync();
+        if (_user != null) L.Init(_user.Language);
+        _langState = new LangState(L.Lang);
+        L.Changed += OnLangChanged;
+        Nav.LocationChanged += OnLocationChanged;
+        _ready = true;
+    }
+
+    protected override void OnParametersSet() => _boundary?.Recover();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _user != null)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("eros.setLang", L.Lang);
+                await JS.InvokeVoidAsync("eros.ready");
+            }
+            catch (JSDisconnectedException) { }
+        }
+    }
+
+    private async Task SetLang(string lang)
+    {
+        if (_user is null || lang == L.Lang) return;
+        L.SetLanguage(lang);
+        await Auth.SetLanguageAsync(_user.Id, lang);
+        try { await JS.InvokeVoidAsync("eros.setLang", lang); } catch (JSDisconnectedException) { }
+    }
+
+    private void OnLangChanged()
+    {
+        _langState = new LangState(L.Lang);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _navOpen = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void ToggleNav() => _navOpen = !_navOpen;
+    private void CloseNav() => _navOpen = false;
+
+    public void Dispose()
+    {
+        L.Changed -= OnLangChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}

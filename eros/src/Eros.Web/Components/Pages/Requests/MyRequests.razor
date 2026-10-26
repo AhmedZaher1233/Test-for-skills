@@ -1,0 +1,14 @@
+@page "/requests"
+
+<PageTitle>@L["nav.myRequests"] · EROS</PageTitle>
+
+<div class="page-header">
+    <h1>@L["nav.myRequests"]</h1>
+    <div class="actions">
+        <a class="btn btn-primary" href="/requests/leave/new" data-testid="requests-new-leave"><Icon Name="plus" />@L["RequestType.Leave"]</a>
+        <a class="btn btn-secondary" href="/requests/order/new" data-testid="requests-new-order"><Icon Name="plus" />@L["RequestType.Order"]</a>
+        <a class="btn btn-secondary" href="/requests/document/new" data-testid="requests-new-document"><Icon Name="plus" />@L["RequestType.Document"]</a>
+    </div>
+</div>
+
+<RequestList Scope="mine" BasePath="/requests" P="requests" />

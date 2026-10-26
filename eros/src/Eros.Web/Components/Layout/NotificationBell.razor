@@ -1,0 +1,98 @@
+@implements IDisposable
+@inject NotificationService Notifications
+@inject AppEvents Events
+
+<div class="bell-wrap">
+    <button class="icon-btn bell" @onclick="Toggle" aria-haspopup="true" aria-expanded="@(_open ? "true" : "false")"
+            aria-label="@L.T("bell.label", ("count", _unread))" data-testid="bell">
+        <Icon Name="bell" Size="22" />
+        @if (_unread > 0)
+        {
+            <span class="bell-badge" data-testid="bell-badge">@(_unread > 9 ? "9+" : _unread.ToString())</span>
+        }
+    </button>
+    @if (_open)
+    {
+        <div class="popover-backdrop" @onclick="() => _open = false"></div>
+        <div class="popover bell-panel" role="dialog" aria-label="@L["bell.title"]" data-testid="bell-panel">
+            <div class="popover-header">
+                <strong>@L["bell.title"]</strong>
+                <button class="link-btn" @onclick="MarkAll" disabled="@(_unread == 0)" data-testid="bell-mark-all">@L["bell.markAll"]</button>
+            </div>
+            @if (_items.Count == 0)
+            {
+                <p class="muted empty" data-testid="bell-empty">@L["bell.empty"]</p>
+            }
+            else
+            {
+                <ul class="bell-list">
+                    @foreach (var n in _items)
+                    {
+                        <li>
+                            <button class="bell-item @(n.Read ? "" : "unread")" @onclick="() => Open(n)" data-testid="@($"bell-item-{n.Id}")">
+                                @if (!n.Read)
+                                {
+                                    <span class="unread-dot" aria-label="@L["bell.unread"]"></span>
+                                }
+                                <span class="bell-text">@L.T($"notif.{n.Event}", ("no", n.RequestNo), ("owner", L.IsRtl && !string.IsNullOrWhiteSpace(n.OwnerNameAr) ? n.OwnerNameAr : n.OwnerNameEn))</span>
+                                <span class="bell-time">@L.DateTime(n.CreatedAt)</span>
+                            </button>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool _open;
+    private int _unread;
+    private List<NotificationItem> _items = [];
+    private Timer? _timer;
+    private int? _userId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = await CurrentUser.GetUserIdAsync();
+        Events.RequestsChanged += Poll;
+        _timer = new Timer(_ => Poll(), null, TimeSpan.Zero, TimeSpan.FromSeconds(30));
+    }
+
+    private void Poll() => _ = InvokeAsync(async () =>
+    {
+        if (_userId is null) return;
+        try
+        {
+            (_unread, _items) = await Notifications.LatestAsync(_userId.Value);
+            StateHasChanged();
+        }
+        catch (Exception) { }
+    });
+
+    private async Task Toggle()
+    {
+        _open = !_open;
+        if (_open && _userId != null) (_unread, _items) = await Notifications.LatestAsync(_userId.Value);
+    }
+
+    private async Task Open(NotificationItem n)
+    {
+        await Notifications.MarkReadAsync(_userId!.Value, n.Id);
+        _open = false;
+        (_unread, _items) = await Notifications.LatestAsync(_userId.Value);
+        Nav.NavigateTo($"/requests/{n.RequestId}");
+    }
+
+    private async Task MarkAll()
+    {
+        await Notifications.MarkAllReadAsync(_userId!.Value);
+        (_unread, _items) = await Notifications.LatestAsync(_userId.Value);
+    }
+
+    public void Dispose()
+    {
+        Events.RequestsChanged -= Poll;
+        _timer?.Dispose();
+    }
+}

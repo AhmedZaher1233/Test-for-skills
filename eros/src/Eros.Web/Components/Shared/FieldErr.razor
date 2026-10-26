@@ -1,0 +1,13 @@
+@inherits ComponentBase
+@if (!string.IsNullOrEmpty(Message))
+{
+    <div class="field-error" id="@($"{For}-err")" role="alert" data-testid="@($"{TestPrefix}-{For}-error")">
+        <Icon Name="alert" Size="14" /> @Message
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string For { get; set; } = "";
+    [Parameter] public string TestPrefix { get; set; } = "form";
+    [Parameter] public string? Message { get; set; }
+}

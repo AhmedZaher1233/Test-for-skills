@@ -1,0 +1,42 @@
+@page "/admin/jobs"
+@attribute [Authorize(Roles = "Admin")]
+@inject EscalationService Escalation
+@inject AppEvents Events
+
+<PageTitle>@L["nav.jobs"] · EROS</PageTitle>
+
+<div class="page-header"><h1>@L["nav.jobs"]</h1></div>
+
+<section class="card job-card" data-testid="job-escalation">
+    <div>
+        <h2>@L["jobs.escalationTitle"]</h2>
+        <p class="muted">@L["jobs.escalationDescription"]</p>
+        @if (_lastResult is not null)
+        {
+            <p class="alert alert-info" role="status" data-testid="job-escalation-result">@L.T("jobs.escalationResult", ("count", _lastResult))</p>
+        }
+    </div>
+    <button class="btn btn-primary" @onclick="Run" disabled="@_busy" data-testid="job-escalation-run">
+        @if (_busy)
+        {
+            <span class="spinner" aria-hidden="true"></span>
+        }
+        @L["jobs.runNow"]
+    </button>
+</section>
+
+@code {
+    private bool _busy;
+    private int? _lastResult;
+
+    private async Task Run()
+    {
+        _busy = true;
+        try
+        {
+            _lastResult = await Escalation.RunAsync();
+            Events.NotifyRequestsChanged();
+        }
+        finally { _busy = false; }
+    }
+}

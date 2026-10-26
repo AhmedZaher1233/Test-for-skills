@@ -1,0 +1,47 @@
+<div class="pager" data-testid="@($"{Prefix}-pager")">
+    <span class="pager-info" data-testid="@($"{Prefix}-pager-info")">
+        @if (Total == 0)
+        {
+            @L.T("pager.none")
+        }
+        else
+        {
+            @L.T("pager.showing", ("from", From), ("to", To), ("total", Total))
+        }
+    </span>
+    <div class="pager-controls">
+        <label class="pager-size">
+            <span>@L["pager.pageSize"]</span>
+            <select value="@PageSize" @onchange="SizeChanged" data-testid="@($"{Prefix}-page-size")">
+                @foreach (var s in RequestQueryService.PageSizes)
+                {
+                    <option value="@s">@s</option>
+                }
+            </select>
+        </label>
+        <button class="icon-btn" disabled="@(Page <= 1)" @onclick="() => Go(Page - 1)" aria-label="@L["pager.prev"]" data-testid="@($"{Prefix}-prev")">
+            <Icon Name="chevron-left" Directional="true" />
+        </button>
+        <span class="pager-page" data-testid="@($"{Prefix}-page")">@L.T("pager.page", ("page", Page), ("pages", Pages))</span>
+        <button class="icon-btn" disabled="@(Page >= Pages)" @onclick="() => Go(Page + 1)" aria-label="@L["pager.next"]" data-testid="@($"{Prefix}-next")">
+            <Icon Name="chevron-right" Directional="true" />
+        </button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int Page { get; set; }
+    [Parameter] public int PageSize { get; set; }
+    [Parameter] public int Total { get; set; }
+    [Parameter] public string Prefix { get; set; } = "list";
+    [Parameter] public EventCallback<(int Page, int PageSize)> OnChange { get; set; }
+
+    private int Pages => Math.Max(1, (int)Math.Ceiling(Total / (double)Math.Max(1, PageSize)));
+    private int From => Total == 0 ? 0 : (Page - 1) * PageSize + 1;
+    private int To => Math.Min(Total, Page * PageSize);
+
+    private Task Go(int page) => OnChange.InvokeAsync((Math.Clamp(page, 1, Pages), PageSize));
+
+    private Task SizeChanged(ChangeEventArgs e) =>
+        OnChange.InvokeAsync((1, int.TryParse(e.Value?.ToString(), out var s) ? s : 10));
+}

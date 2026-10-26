@@ -1,0 +1,30 @@
+<span class="badge badge-@Css" data-testid="@(TestId ?? "request-status-badge")" data-status="@Status">
+    <Icon Name="@IconName" Size="14" />
+    <span>@L.E(Status)</span>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public RequestStatus Status { get; set; }
+    [Parameter] public string? TestId { get; set; }
+
+    private string Css => Status switch
+    {
+        RequestStatus.Draft or RequestStatus.Cancelled => "grey",
+        RequestStatus.PendingManager or RequestStatus.PendingHr or RequestStatus.PendingAdmin => "amber",
+        RequestStatus.Returned => "purple",
+        RequestStatus.Rejected => "red",
+        RequestStatus.Ordered => "blue",
+        _ => "green"
+    };
+
+    private string IconName => Status switch
+    {
+        RequestStatus.Draft => "edit",
+        RequestStatus.PendingManager or RequestStatus.PendingHr or RequestStatus.PendingAdmin => "clock",
+        RequestStatus.Returned => "undo",
+        RequestStatus.Rejected => "x",
+        RequestStatus.Cancelled => "ban",
+        RequestStatus.Ordered => "truck",
+        _ => "check"
+    };
+}

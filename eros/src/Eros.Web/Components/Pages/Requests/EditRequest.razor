@@ -1,0 +1,39 @@
+@page "/requests/{Id:int}/edit"
+@inject RequestQueryService Queries
+
+<PageTitle>@L["page.editRequest"] · EROS</PageTitle>
+
+@if (_details is not null)
+{
+    var r = _details.Request;
+    <div class="page-header">
+        <div>
+            <a class="back-link" href="@($"/requests/{r.Id}")" data-testid="back-link"><Icon Name="arrow-left" Directional="true" Size="16" /><bdi dir="ltr">@r.RequestNo</bdi></a>
+            <h1>@L.T("page.editTitle", ("type", new LocKey($"RequestType.{r.Type}")), ("no", r.RequestNo))</h1>
+        </div>
+        <StatusBadge Status="r.Status" />
+    </div>
+    @switch (r.Type)
+    {
+        case RequestType.Leave:
+            <LeaveForm RequestId="Id" />
+            break;
+        case RequestType.Order:
+            <OrderForm RequestId="Id" />
+            break;
+        default:
+            <DocumentForm RequestId="Id" />
+            break;
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    private RequestDetails? _details;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _details = await Queries.GetAsync(Id);
+        if (!_details.Actions.Contains(Actions.Edit)) throw AppException.Forbidden();
+    }
+}

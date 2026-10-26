@@ -1,0 +1,87 @@
+@page "/"
+@inject RequestQueryService Queries
+@inject LeaveBalanceService Balances
+@inject IClock Clock
+
+<PageTitle>@L["nav.dashboard"] · EROS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 data-testid="dashboard-title">@L.T("dashboard.welcome", ("name", _user?.Name(L.Lang)))</h1>
+        <p class="muted">@L.T("dashboard.subtitle", ("year", Clock.Today.Year))</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-primary" href="/requests/leave/new" data-testid="dashboard-new-leave"><Icon Name="calendar" />@L["dashboard.newLeave"]</a>
+        <a class="btn btn-secondary" href="/requests/order/new" data-testid="dashboard-new-order"><Icon Name="box" />@L["dashboard.newOrder"]</a>
+        <a class="btn btn-secondary" href="/requests/document/new" data-testid="dashboard-new-document"><Icon Name="file" />@L["dashboard.newDocument"]</a>
+    </div>
+</div>
+
+@if (_data is null)
+{
+    <div class="page-loading" aria-busy="true"></div>
+}
+else
+{
+    <section class="stat-grid" aria-label="@L["dashboard.myRequests"]">
+        <a class="stat-card" href="@OpenHref" data-testid="dashboard-count-open">
+            <span class="stat-label">@L["dashboard.open"]</span>
+            <span class="stat-value">@_data.Open</span>
+        </a>
+        <a class="stat-card" href="@ApprovedHref" data-testid="dashboard-count-approved">
+            <span class="stat-label">@L["dashboard.approved"]</span>
+            <span class="stat-value">@_data.Approved</span>
+        </a>
+        <a class="stat-card" href="@ClosedHref" data-testid="dashboard-count-closed">
+            <span class="stat-label">@L["dashboard.closed"]</span>
+            <span class="stat-value">@_data.Closed</span>
+        </a>
+        @if (_data.WaitingCount is { } waiting)
+        {
+            <a class="stat-card stat-accent" href="/approvals" data-testid="dashboard-count-waiting">
+                <span class="stat-label">@L["dashboard.waiting"]</span>
+                <span class="stat-value">@waiting</span>
+            </a>
+        }
+    </section>
+
+    <h2 class="section-title">@L["profile.balances"]</h2>
+    <BalanceCards Items="_balances" />
+
+    <div class="two-col">
+        <section class="card">
+            <div class="card-header">
+                <h2>@L["dashboard.latest"]</h2>
+                <a class="link-btn" href="/requests" data-testid="dashboard-view-all">@L["action.viewAll"]</a>
+            </div>
+            <MiniList Rows="_data.Latest" TestPrefix="dashboard-latest" EmptyText="@L["dashboard.noRequests"]" />
+        </section>
+        @if (_data.WaitingCount is not null)
+        {
+            <section class="card">
+                <div class="card-header">
+                    <h2>@L["dashboard.oldestWaiting"]</h2>
+                    <a class="link-btn" href="/approvals" data-testid="dashboard-view-approvals">@L["action.viewAll"]</a>
+                </div>
+                <MiniList Rows="_data.Oldest" TestPrefix="dashboard-oldest" ShowOwner="true" EmptyText="@L["approvals.empty"]" />
+            </section>
+        }
+    </div>
+}
+
+@code {
+    private DashboardData? _data;
+    private List<BalanceInfo> _balances = [];
+    private User? _user;
+
+    private const string OpenHref = "/requests?status=DRAFT,PENDING_MANAGER,PENDING_HR,PENDING_ADMIN,RETURNED";
+    private const string ApprovedHref = "/requests?status=APPROVED,ORDERED,DELIVERED,COMPLETED";
+    private const string ClosedHref = "/requests?status=REJECTED,CANCELLED";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await CurrentUser.RequireAsync();
+        _data = await Queries.DashboardAsync();
+        _balances = await Balances.GetAllAsync(_user.Id, Clock.Today.Year);
+    }
+}

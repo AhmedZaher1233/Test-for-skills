@@ -1,0 +1,461 @@
+@page "/requests/{Id:int}"
+@inject RequestQueryService Queries
+@inject RequestService Requests
+@inject AppEvents Events
+@inject IClock Clock
+
+<PageTitle>@(_d?.Request.RequestNo ?? L["page.details"]) · EROS</PageTitle>
+
+@if (_d is null)
+{
+    <div class="page-loading" aria-busy="true"></div>
+}
+else
+{
+    var r = _d.Request;
+    <div class="page-header">
+        <div>
+            <a class="back-link" href="/requests" data-testid="back-link"><Icon Name="arrow-left" Directional="true" Size="16" />@L["nav.myRequests"]</a>
+            <h1 class="with-badge">
+                <bdi dir="ltr" data-testid="details-request-no">@r.RequestNo</bdi>
+                <StatusBadge Status="r.Status" />
+            </h1>
+            <p class="muted" data-testid="details-type">@L.E(r.Type)</p>
+        </div>
+        <div class="actions" data-testid="details-actions">
+            @if (Can(Actions.Edit))
+            {
+                <a class="btn btn-secondary" href="@($"/requests/{r.Id}/edit")" data-testid="details-edit"><Icon Name="edit" />@L["action.edit"]</a>
+            }
+            @if (Can(Actions.Submit))
+            {
+                <button class="btn btn-primary" @onclick="SubmitAsync" disabled="@_busy" data-testid="details-submit">
+                    @(r.Status == RequestStatus.Returned ? L["action.resubmit"] : L["action.submit"])
+                </button>
+            }
+            @if (Can(Actions.Approve))
+            {
+                <button class="btn btn-primary" @onclick="() => Open(Actions.Approve)" data-testid="details-approve"><Icon Name="check" />@L["action.approve"]</button>
+            }
+            @if (Can(Actions.Complete))
+            {
+                <button class="btn btn-primary" @onclick="() => Open(Actions.Complete)" data-testid="details-complete"><Icon Name="upload" />@L["action.complete"]</button>
+            }
+            @if (Can(Actions.Return))
+            {
+                <button class="btn btn-secondary" @onclick="() => Open(Actions.Return)" data-testid="details-return"><Icon Name="undo" />@L["action.return"]</button>
+            }
+            @if (Can(Actions.Reject))
+            {
+                <button class="btn btn-danger-outline" @onclick="() => Open(Actions.Reject)" data-testid="details-reject"><Icon Name="x" />@L["action.reject"]</button>
+            }
+            @if (Can(Actions.MarkOrdered))
+            {
+                <button class="btn btn-primary" @onclick="() => Open(Actions.MarkOrdered)" data-testid="details-mark-ordered"><Icon Name="truck" />@L["action.markOrdered"]</button>
+            }
+            @if (Can(Actions.MarkDelivered))
+            {
+                <button class="btn btn-primary" @onclick="() => Open(Actions.MarkDelivered)" data-testid="details-mark-delivered"><Icon Name="check" />@L["action.markDelivered"]</button>
+            }
+            @if (Can(Actions.Cancel))
+            {
+                <button class="btn btn-danger-outline" @onclick="() => Open(Actions.Cancel)" data-testid="details-cancel"><Icon Name="ban" />@L["action.cancelRequest"]</button>
+            }
+            @if (Can(Actions.Delete))
+            {
+                <button class="btn btn-danger-outline" @onclick="() => Open(Actions.Delete)" data-testid="details-delete"><Icon Name="trash" />@L["action.delete"]</button>
+            }
+        </div>
+    </div>
+
+    @if (r.Status == RequestStatus.Returned && !string.IsNullOrEmpty(r.ReturnComment))
+    {
+        <div class="alert alert-warning" role="status" data-testid="returned-banner">
+            <strong>@L["details.returnedBy"]</strong> @r.ReturnComment
+        </div>
+    }
+
+    <div class="details-grid">
+        <section class="card">
+            <h2>@L["details.summary"]</h2>
+            <dl class="dl" data-testid="details-header">
+                <dt>@L["field.owner"]</dt><dd data-testid="details-owner">@r.Owner!.Name(L.Lang) (<bdi dir="ltr">@r.Owner.EmployeeNo</bdi>)</dd>
+                <dt>@L["col.department"]</dt><dd>@r.Owner.Department?.Name(L.Lang)</dd>
+                <dt>@L["field.createdOn"]</dt><dd data-testid="details-created"><bdi dir="ltr">@L.DateTime(r.CreatedAt)</bdi></dd>
+                <dt>@L["col.submittedOn"]</dt><dd data-testid="details-submitted"><bdi dir="ltr">@(r.SubmittedAt is null ? "—" : L.DateTime(r.SubmittedAt))</bdi></dd>
+                <dt>@L["col.currentApprover"]</dt>
+                <dd data-testid="details-current-approver">
+                    @(r.CurrentStep switch
+                    {
+                        ApprovalStep.Manager => r.CurrentApprover?.Name(L.Lang) ?? "—",
+                        ApprovalStep.Hr => L["pool.hr"],
+                        ApprovalStep.Admin => L["pool.admin"],
+                        _ => "—"
+                    })
+                </dd>
+                @if (r.FinalDecisionAt.HasValue)
+                {
+                    <dt>@L["col.finalDecisionOn"]</dt><dd data-testid="details-final-decision"><bdi dir="ltr">@L.DateTime(r.FinalDecisionAt)</bdi></dd>
+                }
+            </dl>
+        </section>
+
+        <section class="card">
+            <h2>@L["details.request"]</h2>
+            @switch (r.Type)
+            {
+                case RequestType.Leave:
+                    var lv = r.Leave!;
+                    <dl class="dl" data-testid="details-leave">
+                        <dt>@L["field.leaveType"]</dt><dd data-testid="details-leave-type">@L.E(lv.LeaveType)</dd>
+                        <dt>@L["field.period"]</dt><dd data-testid="details-leave-period"><bdi dir="ltr">@Fmt.Range(L, lv.StartDate, lv.EndDate)</bdi></dd>
+                        <dt>@L["field.workingDays"]</dt><dd data-testid="details-leave-days">@L.Number(lv.WorkingDays)@(lv.HalfDay ? " (" + L["field.halfDay"] + ")" : "")</dd>
+                        <dt>@L["field.reason"]</dt><dd data-testid="details-leave-reason">@(lv.Reason ?? "—")</dd>
+                        <dt>@L["field.contactPhone"]</dt><dd data-testid="details-leave-phone"><bdi dir="ltr">@(lv.ContactPhone ?? "—")</bdi></dd>
+                        @if (!string.IsNullOrEmpty(lv.CancelReason))
+                        {
+                            <dt>@L["field.cancelReason"]</dt><dd data-testid="details-cancel-reason">@lv.CancelReason</dd>
+                        }
+                    </dl>
+                    break;
+                case RequestType.Order:
+                    var o = r.Order!;
+                    <dl class="dl" data-testid="details-order">
+                        <dt>@L["field.deliveryLocation"]</dt><dd data-testid="details-order-location">@L.E(o.Location)</dd>
+                        @if (o.HomeAddress != null)
+                        {
+                            <dt>@L["field.homeAddress"]</dt><dd data-testid="details-order-address">@o.HomeAddress</dd>
+                        }
+                        <dt>@L["field.neededBy"]</dt><dd data-testid="details-order-needed-by"><bdi dir="ltr">@L.Date(o.NeededBy)</bdi></dd>
+                        <dt>@L["field.justification"]</dt><dd data-testid="details-order-justification">@(o.Justification ?? "—")</dd>
+                        @if (o.SupplierRef != null)
+                        {
+                            <dt>@L["field.supplierRef"]</dt><dd data-testid="details-order-supplier-ref"><bdi dir="ltr">@o.SupplierRef</bdi></dd>
+                        }
+                        @if (o.DeliveryDate != null)
+                        {
+                            <dt>@L["field.deliveryDate"]</dt><dd data-testid="details-order-delivery-date"><bdi dir="ltr">@L.Date(o.DeliveryDate)</bdi></dd>
+                        }
+                    </dl>
+                    break;
+                default:
+                    var doc = r.Document!;
+                    <dl class="dl" data-testid="details-document">
+                        <dt>@L["field.documentType"]</dt><dd data-testid="details-document-type">@L.E(doc.DocumentType)</dd>
+                        <dt>@L["field.language"]</dt><dd data-testid="details-document-language">@L.E(doc.Language)</dd>
+                        <dt>@L["field.addressedTo"]</dt><dd>@(doc.AddressedTo ?? "—")</dd>
+                        <dt>@L["field.purpose"]</dt><dd>@(doc.Purpose ?? "—")</dd>
+                        <dt>@L["field.copies"]</dt><dd data-testid="details-document-copies">@doc.Copies</dd>
+                        @if (doc.DocumentType == DocumentType.SalaryCertificate)
+                        {
+                            <dt>@L["field.includeSalary"]</dt><dd>@(doc.IncludeSalary ? L["common.yes"] : L["common.no"])</dd>
+                        }
+                    </dl>
+                    break;
+            }
+        </section>
+    </div>
+
+    @if (r.Type == RequestType.Order)
+    {
+        <section class="card">
+            <h2>@L["order.items"]</h2>
+            <div class="table-wrap">
+                <table class="table" data-testid="details-order-lines">
+                    <thead>
+                        <tr>
+                            <th scope="col">@L["col.item"]</th>
+                            <th scope="col" class="num">@L["col.unitPrice"]</th>
+                            <th scope="col" class="num">@L["col.quantity"]</th>
+                            <th scope="col" class="num">@L["col.lineTotal"]</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var l in r.Lines.OrderBy(l => l.Id))
+                        {
+                            <tr data-testid="@($"details-line-{l.CatalogItem?.Code}")">
+                                <td data-label="@L["col.item"]"><bdi dir="ltr">@l.CatalogItem?.Code</bdi> — @l.CatalogItem?.Name(L.Lang)</td>
+                                <td class="num" data-label="@L["col.unitPrice"]">@L.Money(l.UnitPrice)</td>
+                                <td class="num" data-label="@L["col.quantity"]">@l.Quantity</td>
+                                <td class="num" data-label="@L["col.lineTotal"]">@L.Money(l.LineTotal)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <dl class="totals">
+                <dt>@L["order.subtotal"]</dt><dd data-testid="details-order-subtotal">@L.Money(r.Order!.Subtotal)</dd>
+                <dt>@L["order.vat"]</dt><dd data-testid="details-order-vat">@L.Money(r.Order.Vat)</dd>
+                <dt class="total">@L["order.total"]</dt><dd class="total" data-testid="details-order-total">@L.Money(r.Order.Total)</dd>
+            </dl>
+        </section>
+    }
+
+    <section class="card">
+        <h2>@L["field.attachments"]</h2>
+        @{
+            var files = r.Attachments.Where(a => a.Kind == AttachmentKind.Supporting || _d.CanDownloadIssued).OrderBy(a => a.Id).ToList();
+        }
+        @if (files.Count == 0)
+        {
+            <p class="muted" data-testid="details-no-attachments">@L["details.noAttachments"]</p>
+        }
+        else
+        {
+            <ul class="file-list" data-testid="details-attachments">
+                @foreach (var a in files)
+                {
+                    <li>
+                        <Icon Name="@(a.Kind == AttachmentKind.IssuedDocument ? "file" : "paperclip")" Size="16" />
+                        <a href="@($"/api/v1/attachments/{a.Id}")" download="@a.FileName" data-testid="@($"attachment-download-{a.FileName}")">@a.FileName</a>
+                        <span class="muted">@Fmt.FileSize(a.SizeBytes)</span>
+                        @if (a.Kind == AttachmentKind.IssuedDocument)
+                        {
+                            <span class="tag" data-testid="issued-document-tag">@L["details.issuedDocument"]</span>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>@L["details.timeline"]</h2>
+        <ol class="timeline" data-testid="details-timeline">
+            @foreach (var a in _d.Audit)
+            {
+                <li class="timeline-item" data-testid="@($"timeline-{a.Id}")" data-action="@a.Action">
+                    <span class="timeline-dot" aria-hidden="true"></span>
+                    <div class="timeline-body">
+                        <div class="timeline-head">
+                            <strong data-testid="timeline-action">@L[$"audit.{a.Action}"]</strong>
+                            <span class="muted">· @(a.ActorEn is null ? L["common.system"] : Fmt.Name(L, a.ActorEn, a.ActorAr))</span>
+                            <time class="muted" data-testid="timeline-time"><bdi dir="ltr">@L.DateTime(a.CreatedAt)</bdi></time>
+                        </div>
+                        @if (a.Action == "ESCALATED")
+                        {
+                            <p data-testid="timeline-escalation">@L.T("audit.escalatedDetail", ("from", Fmt.Name(L, a.MetaFromEn, a.MetaFromAr)), ("to", a.MetaToEn is null ? L["pool.hr"] : Fmt.Name(L, a.MetaToEn, a.MetaToAr)))</p>
+                        }
+                        @if (a.From.HasValue && a.To.HasValue && a.From != a.To)
+                        {
+                            <p class="muted small" data-testid="timeline-transition">@L.E(a.From) → @L.E(a.To)</p>
+                        }
+                        @if (!string.IsNullOrEmpty(a.Comment))
+                        {
+                            <blockquote data-testid="timeline-comment">@a.Comment</blockquote>
+                        }
+                    </div>
+                </li>
+            }
+        </ol>
+    </section>
+
+    @* ---------- dialogs ---------- *@
+    <CommentDialog Open="@(_open is Actions.Approve or Actions.Reject or Actions.Return)" TestId="@($"{_open}-dialog")"
+                   Title="@DialogTitle" Label="@L["field.comment"]" Required="@(_open != Actions.Approve)"
+                   Danger="@(_open == Actions.Reject)" ConfirmText="@DialogConfirm" Error="@Err("comment")" Busy="_busy"
+                   OnConfirm="Decide" OnCancel="Close" />
+
+    <CommentDialog Open="@(_open == Actions.Cancel)" TestId="cancel-dialog" Title="@L["dialog.cancelTitle"]" Message="@L["dialog.cancelMessage"]"
+                   Label="@L["field.cancelReason"]" MaxLength="250" Danger="true" ConfirmText="@L["action.cancelRequest"]"
+                   Error="@Err("reason")" Busy="_busy" OnConfirm="CancelRequest" OnCancel="Close" />
+
+    <CommentDialog Open="@(_open == Actions.Delete)" TestId="delete-dialog" Title="@L["dialog.deleteTitle"]" Message="@L["dialog.deleteMessage"]"
+                   ShowText="false" Danger="true" ConfirmText="@L["action.delete"]" Busy="_busy" OnConfirm="DeleteRequest" OnCancel="Close" />
+
+    <Modal Open="@(_open == Actions.Complete)" Title="@L["dialog.completeTitle"]" TestId="complete-dialog" OnClose="Close">
+        <ChildContent>
+            <p class="muted">@L["dialog.completeMessage"]</p>
+            <div class="field">
+                <label for="complete-file">@L["field.issuedPdf"] <span class="req" aria-hidden="true">*</span></label>
+                <InputFile id="complete-file" accept=".pdf,application/pdf" OnChange="PdfSelected" aria-describedby="file-err" data-testid="complete-dialog-file" />
+                @if (_pdf != null)
+                {
+                    <div class="field-hint" data-testid="complete-dialog-file-name">@_pdf.FileName (@Fmt.FileSize(_pdf.Content.LongLength))</div>
+                }
+                <FieldErr For="file" TestPrefix="complete-dialog" Message="@Err("file")" />
+            </div>
+        </ChildContent>
+        <Footer>
+            <button class="btn btn-secondary" @onclick="Close" data-testid="complete-dialog-cancel">@L["action.cancel"]</button>
+            <button class="btn btn-primary" @onclick="Complete" disabled="@_busy" data-testid="complete-dialog-confirm">@L["action.complete"]</button>
+        </Footer>
+    </Modal>
+
+    <Modal Open="@(_open == Actions.MarkOrdered)" Title="@L["action.markOrdered"]" TestId="ordered-dialog" OnClose="Close">
+        <ChildContent>
+            <div class="field">
+                <label for="supplier-ref">@L["field.supplierRef"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="supplier-ref" type="text" maxlength="50" @bind="_supplierRef" aria-required="true" aria-describedby="supplierRef-err" data-testid="ordered-dialog-supplier-ref" />
+                <FieldErr For="supplierRef" TestPrefix="ordered-dialog" Message="@Err("supplierRef")" />
+            </div>
+        </ChildContent>
+        <Footer>
+            <button class="btn btn-secondary" @onclick="Close" data-testid="ordered-dialog-cancel">@L["action.cancel"]</button>
+            <button class="btn btn-primary" @onclick="MarkOrdered" disabled="@_busy" data-testid="ordered-dialog-confirm">@L["action.confirm"]</button>
+        </Footer>
+    </Modal>
+
+    <Modal Open="@(_open == Actions.MarkDelivered)" Title="@L["action.markDelivered"]" TestId="delivered-dialog" OnClose="Close">
+        <ChildContent>
+            <div class="field">
+                <label for="delivery-date">@L["field.deliveryDate"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="delivery-date" type="date" max="@Clock.Today.ToString("yyyy-MM-dd")" @bind="_deliveryDate" aria-required="true"
+                       aria-describedby="deliveryDate-err" data-testid="delivered-dialog-date" />
+                <FieldErr For="deliveryDate" TestPrefix="delivered-dialog" Message="@Err("deliveryDate")" />
+            </div>
+        </ChildContent>
+        <Footer>
+            <button class="btn btn-secondary" @onclick="Close" data-testid="delivered-dialog-cancel">@L["action.cancel"]</button>
+            <button class="btn btn-primary" @onclick="MarkDelivered" disabled="@_busy" data-testid="delivered-dialog-confirm">@L["action.confirm"]</button>
+        </Footer>
+    </Modal>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private RequestDetails? _d;
+    private string? _open;
+    private bool _busy;
+    private FileUpload? _pdf;
+    private string? _supplierRef;
+    private DateOnly? _deliveryDate;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync() => _d = await Queries.GetAsync(Id);
+
+    private bool Can(string action) => _d?.Actions.Contains(action) == true;
+
+    private string DialogTitle => _open switch
+    {
+        Actions.Approve => L["dialog.approveTitle"],
+        Actions.Reject => L["dialog.rejectTitle"],
+        _ => L["dialog.returnTitle"]
+    };
+
+    private string DialogConfirm => _open switch
+    {
+        Actions.Approve => L["action.approve"],
+        Actions.Reject => L["action.reject"],
+        _ => L["action.return"]
+    };
+
+    private void Open(string action)
+    {
+        Errors.Clear();
+        _pdf = null;
+        _supplierRef = null;
+        _deliveryDate = Clock.Today;
+        _open = action;
+    }
+
+    private void Close()
+    {
+        _open = null;
+        Errors.Clear();
+    }
+
+    /// <summary>Runs an action; stale data (MSG-22) or other rule errors close the dialog and reload the request.</summary>
+    private async Task Run(Func<int?, Task> action, string toastKey)
+    {
+        _busy = true;
+        try
+        {
+            await action(_d!.Request.Version);
+            Toasts.Success(L.T(toastKey, ("no", _d.Request.RequestNo)));
+            Close();
+            Events.NotifyRequestsChanged();
+            await LoadAsync();
+        }
+        catch (AppException ex) when (ex.Details.Count > 0)
+        {
+            SetErrors(ex);
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(L.Message(ex));
+            Close();
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private Task Decide(string? comment) =>
+        Run(v => Requests.ApproveOrDecideAsync(_open!, Id, v, comment), $"toast.{_open}");
+
+    private Task CancelRequest(string? reason) => Run(v => Requests.CancelAsync(Id, v, reason), "toast.cancel");
+
+    private Task MarkOrdered() => Run(v => Requests.MarkOrderedAsync(Id, v, _supplierRef), "toast.markOrdered");
+
+    private Task MarkDelivered() => Run(v => Requests.MarkDeliveredAsync(Id, v, _deliveryDate), "toast.markDelivered");
+
+    private Task Complete() => Run(v => Requests.CompleteAsync(Id, v, _pdf), "toast.complete");
+
+    private async Task PdfSelected(InputFileChangeEventArgs e)
+    {
+        Errors.Remove("file");
+        _pdf = null;
+        var f = e.File;
+        if (f.Size > FileStore.MaxBytes)
+        {
+            Errors["file"] = L["MSG-12"];
+            return;
+        }
+        using var ms = new MemoryStream();
+        await f.OpenReadStream(FileStore.MaxBytes).CopyToAsync(ms);
+        var upload = new FileUpload(f.Name, f.ContentType, ms.ToArray());
+        try
+        {
+            FileStore.Validate(upload, pdfOnly: true);
+            _pdf = upload;
+        }
+        catch (AppException ex)
+        {
+            Errors["file"] = L.Message(ex);
+        }
+    }
+
+    private async Task DeleteRequest(string? _)
+    {
+        _busy = true;
+        try
+        {
+            var no = _d!.Request.RequestNo;
+            await Requests.DeleteAsync(Id);
+            Toasts.Success(L.T("toast.deleted", ("no", no)));
+            Events.NotifyRequestsChanged();
+            Nav.NavigateTo("/requests");
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(L.Message(ex));
+            Close();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        try
+        {
+            var r = await Requests.SubmitAsync(Id, _d!.Request.Version);
+            Toasts.Success(L.T("MSG-20", ("no", r.RequestNo)));
+            Events.NotifyRequestsChanged();
+            await LoadAsync();
+        }
+        catch (AppException ex) when (ex.Details.Count > 0)
+        {
+            Toasts.Error(L["toast.fixErrors"]);
+            Nav.NavigateTo($"/requests/{Id}/edit");
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(L.Message(ex));
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+}

@@ -1,0 +1,54 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@if (Open)
+{
+    <div class="modal-backdrop" @onclick="Close"></div>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="@_titleId" @ref="_el" @onkeydown="OnKey" data-testid="@TestId">
+        <div class="modal-header">
+            <h2 id="@_titleId">@Title</h2>
+            <button class="icon-btn" @onclick="Close" aria-label="@L["action.close"]" data-testid="@($"{TestId}-close")"><Icon Name="x" /></button>
+        </div>
+        <div class="modal-body">@ChildContent</div>
+        @if (Footer != null)
+        {
+            <div class="modal-footer">@Footer</div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string TestId { get; set; } = "dialog";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private readonly string _titleId = "dlg-" + Guid.NewGuid().ToString("N")[..8];
+    private ElementReference _el;
+    private bool _wasOpen;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Open && !_wasOpen)
+        {
+            _wasOpen = true;
+            try { await JS.InvokeVoidAsync("eros.trapFocus", _el); } catch (JSDisconnectedException) { }
+        }
+        else if (!Open && _wasOpen)
+        {
+            _wasOpen = false;
+            try { await JS.InvokeVoidAsync("eros.releaseFocus"); } catch (JSDisconnectedException) { }
+        }
+    }
+
+    private Task OnKey(KeyboardEventArgs e) => e.Key == "Escape" ? Close() : Task.CompletedTask;
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_wasOpen) return;
+        try { await JS.InvokeVoidAsync("eros.releaseFocus"); } catch (JSDisconnectedException) { }
+    }
+}

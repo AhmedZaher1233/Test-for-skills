@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Eros.Web/Eros.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Eros.Tests/Eros.Tests.csproj" />
+  </Folder>
+</Solution>

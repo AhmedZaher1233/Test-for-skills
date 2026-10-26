@@ -1,0 +1,137 @@
+@inherits RequestFormBase
+
+<NavigationLock OnBeforeInternalNavigation="OnBeforeInternalNavigation" ConfirmExternalNavigation="Dirty" />
+
+@if (!Loaded)
+{
+    <div class="page-loading" aria-busy="true"></div>
+}
+else
+{
+    @if (Existing?.Status == RequestStatus.Returned && !string.IsNullOrEmpty(Existing.ReturnComment))
+    {
+        <div class="alert alert-warning" role="status" data-testid="returned-banner"><strong>@L["details.returnedBy"]</strong> @Existing.ReturnComment</div>
+    }
+    <form class="card form" @onsubmit="() => SaveAsync(true)" @onsubmit:preventDefault novalidate data-testid="document-form">
+        <div class="form-grid">
+            <div class="field">
+                <label for="doc-type">@L["field.documentType"] <span class="req" aria-hidden="true">*</span></label>
+                <select id="doc-type" value="@(_docType?.ToString() ?? "")" @onchange="TypeChanged" @onblur='() => Blur("documentType")'
+                        aria-required="true" aria-invalid="@Invalid("documentType")" aria-describedby="documentType-err" data-testid="document-type">
+                    <option value="">@L["field.select"]</option>
+                    @foreach (var t in Enum.GetValues<DocumentType>())
+                    {
+                        <option value="@t">@L.E(t)</option>
+                    }
+                </select>
+                <FieldErr For="documentType" TestPrefix="document" Message="@Err("documentType")" />
+            </div>
+
+            <fieldset class="field">
+                <legend>@L["field.language"] <span class="req" aria-hidden="true">*</span></legend>
+                <div class="radio-row" role="radiogroup" aria-invalid="@Invalid("language")" aria-describedby="language-err">
+                    @foreach (var lang in Enum.GetValues<DocumentLanguage>())
+                    {
+                        <label class="check">
+                            <input type="radio" name="doc-language" value="@lang" checked="@(_language == lang)"
+                                   @onchange="() => LanguageChanged(lang)" data-testid="@($"document-language-{lang.ToString().ToLowerInvariant()}")" />
+                            @L.E(lang)
+                        </label>
+                    }
+                </div>
+                <FieldErr For="language" TestPrefix="document" Message="@Err("language")" />
+            </fieldset>
+        </div>
+
+        <div class="form-grid">
+            <div class="field">
+                <label for="doc-addressed-to">@L["field.addressedTo"] @if (_docType == DocumentType.EmbassyLetter)
+                    {
+                        <span class="req" aria-hidden="true">*</span>
+                    }</label>
+                <input id="doc-addressed-to" type="text" maxlength="100" @bind="_addressedTo" @bind:event="oninput" @bind:after="Changed" @onblur='() => Blur("addressedTo")'
+                       aria-required="@(_docType == DocumentType.EmbassyLetter ? "true" : "false")" aria-invalid="@Invalid("addressedTo")"
+                       aria-describedby="addressedTo-err" data-testid="document-addressed-to" />
+                <FieldErr For="addressedTo" TestPrefix="document" Message="@Err("addressedTo")" />
+            </div>
+            <div class="field narrow">
+                <label for="doc-copies">@L["field.copies"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="doc-copies" type="number" min="1" max="3" step="1" value="@_copies" @onchange="CopiesChanged" @onblur='() => Blur("copies")'
+                       aria-required="true" aria-invalid="@Invalid("copies")" aria-describedby="copies-err" data-testid="document-copies" />
+                <FieldErr For="copies" TestPrefix="document" Message="@Err("copies")" />
+            </div>
+        </div>
+
+        <div class="field">
+            <label for="doc-purpose">@L["field.purpose"]</label>
+            <textarea id="doc-purpose" rows="3" maxlength="250" @bind="_purpose" @bind:event="oninput" @bind:after="Changed" @onblur='() => Blur("purpose")'
+                      aria-invalid="@Invalid("purpose")" aria-describedby="purpose-err" data-testid="document-purpose"></textarea>
+            <div class="field-hint">@((_purpose ?? "").Length) / 250</div>
+            <FieldErr For="purpose" TestPrefix="document" Message="@Err("purpose")" />
+        </div>
+
+        @if (_docType == DocumentType.SalaryCertificate)
+        {
+            <div class="field field-check">
+                <label class="check">
+                    <input type="checkbox" @bind="_includeSalary" @bind:after="Changed" data-testid="document-include-salary" />
+                    @L["field.includeSalary"]
+                </label>
+            </div>
+        }
+
+        <div class="form-actions">
+            <button type="button" class="btn btn-secondary" @onclick="Cancel" data-testid="document-cancel">@L["action.cancel"]</button>
+            <button type="button" class="btn btn-secondary" @onclick="() => SaveAsync(false)" disabled="@Busy" data-testid="document-save-draft">@L["action.saveDraft"]</button>
+            <button type="submit" class="btn btn-primary" disabled="@Busy" data-testid="document-submit">
+                @if (Busy)
+                {
+                    <span class="spinner" aria-hidden="true"></span>
+                }
+                @(Existing?.Status == RequestStatus.Returned ? L["action.resubmit"] : L["action.submit"])
+            </button>
+        </div>
+    </form>
+}
+
+@code {
+    protected override RequestType Type => RequestType.Document;
+    protected override string P => "document";
+
+    private DocumentType? _docType;
+    private DocumentLanguage? _language;
+    private string? _addressedTo, _purpose;
+    private int? _copies = 1;
+    private bool _includeSalary;
+
+    protected override void LoadFrom(Request r)
+    {
+        var d = r.Document!;
+        (_docType, _language, _addressedTo, _purpose, _copies, _includeSalary) = (d.DocumentType, d.Language, d.AddressedTo, d.Purpose, d.Copies, d.IncludeSalary);
+    }
+
+    protected override (LeaveInput?, OrderInput?, DocumentInput?) Inputs() => (null, null, new DocumentInput
+    {
+        DocumentType = _docType, Language = _language, AddressedTo = _addressedTo, Purpose = _purpose, Copies = _copies, IncludeSalary = _includeSalary
+    });
+
+    private async Task TypeChanged(ChangeEventArgs e)
+    {
+        _docType = Enum.TryParse<DocumentType>(e.Value?.ToString(), out var t) ? t : null;
+        if (_docType != DocumentType.SalaryCertificate) _includeSalary = false;
+        await Changed();
+    }
+
+    private async Task LanguageChanged(DocumentLanguage lang)
+    {
+        _language = lang;
+        Touched.Add("language");
+        await Changed();
+    }
+
+    private async Task CopiesChanged(ChangeEventArgs e)
+    {
+        _copies = int.TryParse(e.Value?.ToString(), out var c) ? c : null;
+        await Changed();
+    }
+}

@@ -1,0 +1,27 @@
+@page "/error"
+@layout EmptyLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+
+<PageTitle>Error · EROS</PageTitle>
+<section class="state-page" data-testid="error-page">
+    <div class="state-code">500</div>
+    <h1>@L["err.unhandled"]</h1>
+    <p>@L["err.server"]</p>
+    @if (!string.IsNullOrEmpty(_traceId))
+    {
+        <p class="muted">Trace ID: <code data-testid="error-trace-id">@_traceId</code></p>
+    }
+    <a class="btn btn-primary" href="/">@L["action.backHome"]</a>
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+    private string? _traceId;
+
+    protected override void OnInitialized()
+    {
+        L.Init(HttpContext?.Request.Cookies[WebSetup.LanguageCookie]);
+        _traceId = System.Diagnostics.Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+    }
+}

@@ -1,0 +1,130 @@
+@page "/admin/catalog"
+@attribute [Authorize(Roles = "Admin")]
+@inject CatalogService CatalogSvc
+
+<PageTitle>@L["nav.catalog"] · EROS</PageTitle>
+
+<div class="page-header">
+    <h1>@L["nav.catalog"]</h1>
+    <button class="btn btn-primary" @onclick="() => Open(null)" data-testid="catalog-new"><Icon Name="plus" />@L["catalog.new"]</button>
+</div>
+
+<section class="card table-card">
+    <div class="table-wrap">
+        <table class="table" data-testid="catalog-table">
+            <thead>
+                <tr>
+                    <th scope="col">@L["field.code"]</th>
+                    <th scope="col">@L["col.name"]</th>
+                    <th scope="col">@L["field.category"]</th>
+                    <th scope="col" class="num">@L["col.unitPrice"]</th>
+                    <th scope="col" class="num">@L["field.maxPerOrder"]</th>
+                    <th scope="col">@L["col.status"]</th>
+                    <th scope="col">@L["col.actions"]</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var c in _items)
+                {
+                    <tr data-testid="@($"catalog-row-{c.Code}")">
+                        <td data-label="@L["field.code"]"><bdi dir="ltr">@c.Code</bdi></td>
+                        <td data-label="@L["col.name"]">@c.Name(L.Lang)</td>
+                        <td data-label="@L["field.category"]">@L.E(c.Category)</td>
+                        <td class="num" data-label="@L["col.unitPrice"]">@L.Money(c.UnitPrice)</td>
+                        <td class="num" data-label="@L["field.maxPerOrder"]">@c.MaxPerOrder</td>
+                        <td data-label="@L["col.status"]"><span class="badge badge-@(c.Active ? "green" : "grey")" data-testid="@($"catalog-status-{c.Code}")">@(c.Active ? L["common.active"] : L["common.inactive"])</span></td>
+                        <td class="row-actions"><button class="btn btn-sm btn-secondary" @onclick="() => Open(c)" data-testid="@($"catalog-edit-{c.Code}")">@L["action.edit"]</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<Modal Open="_open" Title="@(_editId is null ? L["catalog.new"] : L["catalog.edit"])" TestId="catalog-dialog" OnClose="Close">
+    <ChildContent>
+        <div class="form-grid">
+            <div class="field">
+                <label for="c-code">@L["field.code"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="c-code" type="text" dir="ltr" placeholder="XX-000" @bind="_input.Code" aria-describedby="code-err" data-testid="catalog-dialog-code" />
+                <FieldErr For="code" TestPrefix="catalog-dialog" Message="@Err("code")" />
+            </div>
+            <div class="field">
+                <label for="c-category">@L["field.category"] <span class="req" aria-hidden="true">*</span></label>
+                <select id="c-category" @bind="_input.Category" aria-describedby="category-err" data-testid="catalog-dialog-category">
+                    <option value="">@L["field.select"]</option>
+                    @foreach (var cat in Enum.GetValues<CatalogCategory>())
+                    {
+                        <option value="@cat">@L.E(cat)</option>
+                    }
+                </select>
+                <FieldErr For="category" TestPrefix="catalog-dialog" Message="@Err("category")" />
+            </div>
+            <div class="field">
+                <label for="c-name-en">@L["field.nameEn"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="c-name-en" type="text" maxlength="100" @bind="_input.NameEn" aria-describedby="nameEn-err" data-testid="catalog-dialog-name-en" />
+                <FieldErr For="nameEn" TestPrefix="catalog-dialog" Message="@Err("nameEn")" />
+            </div>
+            <div class="field">
+                <label for="c-name-ar">@L["field.nameAr"]</label>
+                <input id="c-name-ar" type="text" maxlength="100" dir="rtl" lang="ar" @bind="_input.NameAr" aria-describedby="nameAr-err" data-testid="catalog-dialog-name-ar" />
+                <FieldErr For="nameAr" TestPrefix="catalog-dialog" Message="@Err("nameAr")" />
+            </div>
+            <div class="field">
+                <label for="c-price">@L["col.unitPrice"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="c-price" type="number" step="0.01" min="0.01" max="100000" @bind="_input.UnitPrice" aria-describedby="unitPrice-err" data-testid="catalog-dialog-price" />
+                <FieldErr For="unitPrice" TestPrefix="catalog-dialog" Message="@Err("unitPrice")" />
+            </div>
+            <div class="field">
+                <label for="c-max">@L["field.maxPerOrder"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="c-max" type="number" step="1" min="1" max="10" @bind="_input.MaxPerOrder" aria-describedby="maxPerOrder-err" data-testid="catalog-dialog-max" />
+                <FieldErr For="maxPerOrder" TestPrefix="catalog-dialog" Message="@Err("maxPerOrder")" />
+            </div>
+        </div>
+        <label class="check"><input type="checkbox" @bind="_input.Active" data-testid="catalog-dialog-active" /> @L["common.active"]</label>
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-secondary" @onclick="Close" data-testid="catalog-dialog-cancel">@L["action.cancel"]</button>
+        <button class="btn btn-primary" @onclick="Save" disabled="@_busy" data-testid="catalog-dialog-save">@L["action.save"]</button>
+    </Footer>
+</Modal>
+
+@code {
+    private List<CatalogItem> _items = [];
+    private bool _open, _busy;
+    private int? _editId;
+    private CatalogInput _input = new();
+
+    protected override async Task OnInitializedAsync() => _items = await CatalogSvc.ListAsync(activeOnly: false);
+
+    private void Open(CatalogItem? c)
+    {
+        Errors.Clear();
+        _editId = c?.Id;
+        _input = c is null
+            ? new CatalogInput()
+            : new CatalogInput { Code = c.Code, NameEn = c.NameEn, NameAr = c.NameAr, Category = c.Category, UnitPrice = c.UnitPrice, MaxPerOrder = c.MaxPerOrder, Active = c.Active };
+        _open = true;
+    }
+
+    private void Close()
+    {
+        _open = false;
+        Errors.Clear();
+    }
+
+    private async Task Save()
+    {
+        _busy = true;
+        try
+        {
+            if (await Try(() => CatalogSvc.SaveAsync(_editId, _input)))
+            {
+                Toasts.Success(L["toast.catalogSaved"]);
+                Close();
+                _items = await CatalogSvc.ListAsync(activeOnly: false);
+            }
+        }
+        finally { _busy = false; }
+    }
+}

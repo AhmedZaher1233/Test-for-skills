@@ -1,0 +1,468 @@
+@page "/admin/users"
+@attribute [Authorize(Roles = "Admin")]
+@inject UserAdminService Admin
+@inject IClock Clock
+
+<PageTitle>@L["nav.users"] · EROS</PageTitle>
+
+<div class="page-header">
+    <h1>@L["nav.users"]</h1>
+    <div class="actions">
+        <button class="btn btn-secondary" @onclick="OpenImport" data-testid="users-import"><Icon Name="upload" />@L["users.import"]</button>
+        <button class="btn btn-primary" @onclick="() => OpenEdit(null)" data-testid="users-new"><Icon Name="plus" />@L["users.new"]</button>
+    </div>
+</div>
+
+<section class="filters card" data-testid="users-filters">
+    <div class="filter-row">
+        <div class="field grow">
+            <label for="users-q">@L["filters.search"]</label>
+            <input id="users-q" type="search" @bind="_q.Q" @onkeydown="SearchKey" placeholder="@L["users.searchPlaceholder"]" data-testid="users-search" />
+        </div>
+        <div class="field">
+            <label for="users-role">@L["field.role"]</label>
+            <select id="users-role" @bind="_q.Role" data-testid="users-filter-role">
+                <option value="">@L["filters.all"]</option>
+                @foreach (var r in Enum.GetValues<Role>())
+                {
+                    <option value="@r">@L.E(r)</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="users-dept">@L["col.department"]</label>
+            <select id="users-dept" @bind="_q.DepartmentId" data-testid="users-filter-department">
+                <option value="">@L["filters.all"]</option>
+                @foreach (var d in _departments)
+                {
+                    <option value="@d.Id">@d.Name(L.Lang)</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="users-status">@L["col.status"]</label>
+            <select id="users-status" @bind="_q.Status" data-testid="users-filter-status">
+                <option value="">@L["filters.all"]</option>
+                @foreach (var s in Enum.GetValues<UserStatus>())
+                {
+                    <option value="@s">@L.E(s)</option>
+                }
+            </select>
+        </div>
+    </div>
+    <div class="filter-actions">
+        <button class="btn btn-primary" @onclick="Search" data-testid="users-apply">@L["filters.apply"]</button>
+        <button class="btn btn-secondary" @onclick="ClearFilters" data-testid="users-clear">@L["filters.clear"]</button>
+    </div>
+</section>
+
+<section class="card table-card">
+    @if (_result is null)
+    {
+        <div class="page-loading" aria-busy="true"></div>
+    }
+    else if (_result.Total == 0)
+    {
+        <div class="empty-state" data-testid="users-empty"><p>@L["list.noMatch"]</p></div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table" data-testid="users-table">
+                <thead>
+                    <tr>
+                        <th scope="col">@L["field.employeeNo"]</th>
+                        <th scope="col">@L["col.name"]</th>
+                        <th scope="col">@L["field.email"]</th>
+                        <th scope="col">@L["field.role"]</th>
+                        <th scope="col">@L["col.department"]</th>
+                        <th scope="col">@L["field.manager"]</th>
+                        <th scope="col">@L["col.status"]</th>
+                        <th scope="col">@L["col.actions"]</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var u in _result.Items)
+                    {
+                        <tr data-testid="@($"users-row-{u.EmployeeNo}")">
+                            <td data-label="@L["field.employeeNo"]"><bdi dir="ltr">@u.EmployeeNo</bdi></td>
+                            <td data-label="@L["col.name"]">@Fmt.Name(L, u.NameEn, u.NameAr)</td>
+                            <td data-label="@L["field.email"]"><bdi dir="ltr">@u.Email</bdi></td>
+                            <td data-label="@L["field.role"]">@L.E(u.Role)</td>
+                            <td data-label="@L["col.department"]">@(L.IsRtl ? u.DepartmentAr : u.DepartmentEn)</td>
+                            <td data-label="@L["field.manager"]">@(Fmt.Name(L, u.ManagerNameEn, u.ManagerNameAr) is { Length: > 0 } m ? m : "—")</td>
+                            <td data-label="@L["col.status"]">
+                                <span class="badge badge-@(u.Status == UserStatus.Active ? "green" : "grey")" data-testid="@($"users-status-{u.EmployeeNo}")">@L.E(u.Status)</span>
+                                @if (u.Locked)
+                                {
+                                    <span class="badge badge-red" data-testid="@($"users-locked-{u.EmployeeNo}")"><Icon Name="lock" Size="12" />@L["users.locked"]</span>
+                                }
+                            </td>
+                            <td class="row-actions">
+                                <button class="btn btn-sm btn-secondary" @onclick="() => OpenEdit(u.Id)" data-testid="@($"users-edit-{u.EmployeeNo}")">@L["action.edit"]</button>
+                                <button class="btn btn-sm btn-secondary" @onclick="() => OpenBalances(u)" data-testid="@($"users-balances-{u.EmployeeNo}")">@L["users.balances"]</button>
+                                @if (u.Locked)
+                                {
+                                    <button class="btn btn-sm btn-secondary" @onclick="() => Unlock(u)" data-testid="@($"users-unlock-{u.EmployeeNo}")">@L["users.unlock"]</button>
+                                }
+                                @if (u.Status == UserStatus.Active)
+                                {
+                                    <button class="btn btn-sm btn-danger-outline" @onclick="() => _confirmDeactivate = u" data-testid="@($"users-deactivate-{u.EmployeeNo}")">@L["users.deactivate"]</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-secondary" @onclick="() => Activate(u)" data-testid="@($"users-activate-{u.EmployeeNo}")">@L["users.activate"]</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="_result.Page" PageSize="_result.PageSize" Total="_result.Total" Prefix="users" OnChange="PageChanged" />
+    }
+</section>
+
+@* ---------- create / edit ---------- *@
+<Modal Open="_editOpen" Title="@(_editId is null ? L["users.new"] : L["users.edit"])" TestId="user-dialog" OnClose="CloseEdit">
+    <ChildContent>
+        <div class="form-grid">
+            <div class="field">
+                <label for="u-no">@L["field.employeeNo"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="u-no" type="text" @bind="_input.EmployeeNo" disabled="@(_editId != null)" placeholder="EMP-0000" dir="ltr"
+                       aria-describedby="employeeNo-err" data-testid="user-dialog-employee-no" />
+                <FieldErr For="employeeNo" TestPrefix="user-dialog" Message="@Err("employeeNo")" />
+            </div>
+            <div class="field">
+                <label for="u-email">@L["field.email"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="u-email" type="email" @bind="_input.Email" dir="ltr" aria-describedby="email-err" data-testid="user-dialog-email" />
+                <FieldErr For="email" TestPrefix="user-dialog" Message="@Err("email")" />
+            </div>
+            <div class="field">
+                <label for="u-name-en">@L["field.nameEn"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="u-name-en" type="text" maxlength="100" @bind="_input.NameEn" aria-describedby="nameEn-err" data-testid="user-dialog-name-en" />
+                <FieldErr For="nameEn" TestPrefix="user-dialog" Message="@Err("nameEn")" />
+            </div>
+            <div class="field">
+                <label for="u-name-ar">@L["field.nameAr"]</label>
+                <input id="u-name-ar" type="text" maxlength="100" dir="rtl" lang="ar" @bind="_input.NameAr" aria-describedby="nameAr-err" data-testid="user-dialog-name-ar" />
+                <FieldErr For="nameAr" TestPrefix="user-dialog" Message="@Err("nameAr")" />
+            </div>
+            <div class="field">
+                <label for="u-dept">@L["col.department"] <span class="req" aria-hidden="true">*</span></label>
+                <select id="u-dept" @bind="_input.DepartmentId" aria-describedby="departmentId-err" data-testid="user-dialog-department">
+                    <option value="">@L["field.select"]</option>
+                    @foreach (var d in _departments)
+                    {
+                        <option value="@d.Id">@d.Name(L.Lang)</option>
+                    }
+                </select>
+                <FieldErr For="departmentId" TestPrefix="user-dialog" Message="@Err("departmentId")" />
+            </div>
+            <div class="field">
+                <label for="u-title">@L["field.jobTitle"]</label>
+                <input id="u-title" type="text" maxlength="100" @bind="_input.JobTitle" aria-describedby="jobTitle-err" data-testid="user-dialog-job-title" />
+                <FieldErr For="jobTitle" TestPrefix="user-dialog" Message="@Err("jobTitle")" />
+            </div>
+            <div class="field">
+                <label for="u-role">@L["field.role"] <span class="req" aria-hidden="true">*</span></label>
+                <select id="u-role" @bind="_input.Role" aria-describedby="role-err" data-testid="user-dialog-role">
+                    <option value="">@L["field.select"]</option>
+                    @foreach (var r in Enum.GetValues<Role>())
+                    {
+                        <option value="@r">@L.E(r)</option>
+                    }
+                </select>
+                <FieldErr For="role" TestPrefix="user-dialog" Message="@Err("role")" />
+            </div>
+            <div class="field">
+                <label for="u-manager">@L["field.manager"]</label>
+                <select id="u-manager" @bind="_input.ManagerId" aria-describedby="managerId-err" data-testid="user-dialog-manager">
+                    <option value="">@L["field.none"]</option>
+                    @foreach (var m in _managers.Where(m => m.Id != _editId))
+                    {
+                        <option value="@m.Id">@m.Name(L.Lang) (@m.EmployeeNo)</option>
+                    }
+                </select>
+                <FieldErr For="managerId" TestPrefix="user-dialog" Message="@Err("managerId")" />
+            </div>
+            <div class="field">
+                <label for="u-hire">@L["field.hireDate"] <span class="req" aria-hidden="true">*</span></label>
+                <input id="u-hire" type="date" max="@Clock.Today.ToString("yyyy-MM-dd")" @bind="_input.HireDate" aria-describedby="hireDate-err" data-testid="user-dialog-hire-date" />
+                <FieldErr For="hireDate" TestPrefix="user-dialog" Message="@Err("hireDate")" />
+            </div>
+            @if (_editId is null)
+            {
+                <div class="field">
+                    <label for="u-password">@L["field.initialPassword"] <span class="req" aria-hidden="true">*</span></label>
+                    <input id="u-password" type="password" autocomplete="new-password" @bind="_input.Password" aria-describedby="password-err" data-testid="user-dialog-password" />
+                    <FieldErr For="password" TestPrefix="user-dialog" Message="@Err("password")" />
+                </div>
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-secondary" @onclick="CloseEdit" data-testid="user-dialog-cancel">@L["action.cancel"]</button>
+        <button class="btn btn-primary" @onclick="SaveUser" disabled="@_busy" data-testid="user-dialog-save">@L["action.save"]</button>
+    </Footer>
+</Modal>
+
+@* ---------- balances ---------- *@
+<Modal Open="_balanceUser != null" Title="@L.T("users.balancesFor", ("name", _balanceUser?.NameEn))" TestId="balances-dialog" OnClose="() => _balanceUser = null">
+    <ChildContent>
+        <div class="field narrow">
+            <label for="bal-year">@L["field.year"]</label>
+            <input id="bal-year" type="number" min="2000" max="2100" value="@_balanceYear" @onchange="BalanceYearChanged" data-testid="balances-dialog-year" />
+        </div>
+        @foreach (var b in _balances)
+        {
+            var key = b.LeaveType.ToString();
+            <fieldset class="field" data-testid="@($"balances-dialog-{key.ToLowerInvariant()}")">
+                <legend>@L.E(b.LeaveType)</legend>
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="@($"bal-{key}-ent")">@L["balance.entitlement"]</label>
+                        <input id="@($"bal-{key}-ent")" type="number" step="0.5" min="0" max="60" @bind="b.Entitlement"
+                               aria-describedby="@($"{key}.entitlement-err")" data-testid="@($"balances-dialog-{key.ToLowerInvariant()}-entitlement")" />
+                        <FieldErr For="@($"{key}.entitlement")" TestPrefix="balances-dialog" Message="@Err($"{key}.entitlement")" />
+                    </div>
+                    @if (b.LeaveType == LeaveType.Annual)
+                    {
+                        <div class="field">
+                            <label for="bal-carry">@L["balance.carryOver"]</label>
+                            <input id="bal-carry" type="number" step="0.5" min="0" max="5" @bind="b.CarryOver"
+                                   aria-describedby="Annual.carryOver-err" data-testid="balances-dialog-annual-carryover" />
+                            <FieldErr For="Annual.carryOver" TestPrefix="balances-dialog" Message="@Err("Annual.carryOver")" />
+                        </div>
+                    }
+                </div>
+            </fieldset>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-secondary" @onclick="() => _balanceUser = null" data-testid="balances-dialog-cancel">@L["action.cancel"]</button>
+        <button class="btn btn-primary" @onclick="SaveBalances" disabled="@_busy" data-testid="balances-dialog-save">@L["action.save"]</button>
+    </Footer>
+</Modal>
+
+@* ---------- import ---------- *@
+<Modal Open="_importOpen" Title="@L["users.import"]" TestId="import-dialog" OnClose="() => _importOpen = false">
+    <ChildContent>
+        <p class="muted">@L["users.importHelp"]</p>
+        <code class="code-block" dir="ltr">@UserAdminService.ImportHeader</code>
+        <div class="field">
+            <label for="import-file">@L["field.csvFile"] <span class="req" aria-hidden="true">*</span></label>
+            <InputFile id="import-file" accept=".csv,text/csv" OnChange="ImportFileSelected" data-testid="import-dialog-file" />
+        </div>
+        @if (_importErrors.Count > 0)
+        {
+            <div class="alert alert-error" role="alert" data-testid="import-dialog-errors">
+                <strong>@L["users.importFailed"]</strong>
+                <ul>
+                    @foreach (var e in _importErrors)
+                    {
+                        <li data-testid="@($"import-error-row-{e.Row}")">@L.T("users.importRow", ("row", e.Row)) — @e.Field: @L.T(e.Code, e.Args)</li>
+                    }
+                </ul>
+            </div>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-secondary" @onclick="() => _importOpen = false" data-testid="import-dialog-cancel">@L["action.cancel"]</button>
+        <button class="btn btn-primary" @onclick="RunImport" disabled="@(_busy || _importCsv is null)" data-testid="import-dialog-confirm">@L["users.importRun"]</button>
+    </Footer>
+</Modal>
+
+<CommentDialog Open="_confirmDeactivate != null" TestId="deactivate-dialog" Title="@L["users.deactivate"]"
+               Message="@L.T("users.deactivateConfirm", ("name", _confirmDeactivate?.NameEn))" ShowText="false" Danger="true"
+               ConfirmText="@L["users.deactivate"]" Busy="_busy" OnConfirm="Deactivate" OnCancel="() => _confirmDeactivate = null" />
+
+@code {
+    private UserQuery _q = new();
+    private PagedResult<UserRow>? _result;
+    private List<Department> _departments = [];
+    private List<User> _managers = [];
+    private bool _busy;
+
+    private bool _editOpen;
+    private int? _editId;
+    private UserInput _input = new();
+
+    private UserRow? _balanceUser;
+    private int _balanceYear;
+    private List<LeaveBalance> _balances = [];
+
+    private bool _importOpen;
+    private string? _importCsv;
+    private List<ImportRowError> _importErrors = [];
+
+    private UserRow? _confirmDeactivate;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _departments = await Admin.DepartmentsAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _result = await Admin.ListAsync(_q);
+
+    private async Task Search()
+    {
+        _q.Page = 1;
+        await LoadAsync();
+    }
+
+    private async Task SearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Search();
+    }
+
+    private async Task ClearFilters()
+    {
+        _q = new UserQuery { PageSize = _q.PageSize };
+        await LoadAsync();
+    }
+
+    private async Task PageChanged((int Page, int PageSize) p)
+    {
+        _q.Page = p.Page;
+        _q.PageSize = p.PageSize;
+        await LoadAsync();
+    }
+
+    private async Task OpenEdit(int? id)
+    {
+        Errors.Clear();
+        _managers = await Admin.ActiveUsersAsync();
+        _editId = id;
+        if (id is null)
+        {
+            _input = new UserInput();
+        }
+        else
+        {
+            var u = await Admin.GetAsync(id.Value);
+            _input = new UserInput
+            {
+                EmployeeNo = u.EmployeeNo, NameEn = u.NameEn, NameAr = u.NameAr, Email = u.Email, DepartmentId = u.DepartmentId,
+                JobTitle = u.JobTitle, Role = u.Role, ManagerId = u.ManagerId, HireDate = u.HireDate
+            };
+        }
+        _editOpen = true;
+    }
+
+    private void CloseEdit()
+    {
+        _editOpen = false;
+        Errors.Clear();
+    }
+
+    private async Task SaveUser()
+    {
+        _busy = true;
+        try
+        {
+            var ok = await Try(async () =>
+            {
+                if (_editId is null) await Admin.CreateAsync(_input);
+                else await Admin.UpdateAsync(_editId.Value, _input);
+            });
+            if (ok)
+            {
+                Toasts.Success(L["toast.userSaved"]);
+                CloseEdit();
+                await LoadAsync();
+            }
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task Deactivate(string? _)
+    {
+        var u = _confirmDeactivate!;
+        _busy = true;
+        try
+        {
+            if (await Try(() => Admin.DeactivateAsync(u.Id))) Toasts.Success(L.T("toast.userDeactivated", ("name", u.NameEn)));
+            _confirmDeactivate = null;
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task Activate(UserRow u)
+    {
+        if (await Try(() => Admin.ActivateAsync(u.Id))) Toasts.Success(L.T("toast.userActivated", ("name", u.NameEn)));
+        await LoadAsync();
+    }
+
+    private async Task Unlock(UserRow u)
+    {
+        if (await Try(() => Admin.UnlockAsync(u.Id))) Toasts.Success(L.T("toast.userUnlocked", ("name", u.NameEn)));
+        await LoadAsync();
+    }
+
+    private async Task OpenBalances(UserRow u)
+    {
+        Errors.Clear();
+        _balanceYear = Clock.Today.Year;
+        _balances = await Admin.BalancesAsync(u.Id, _balanceYear);
+        _balanceUser = u;
+    }
+
+    private async Task BalanceYearChanged(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var y) || y is < 2000 or > 2100) return;
+        _balanceYear = y;
+        _balances = await Admin.BalancesAsync(_balanceUser!.Id, y);
+    }
+
+    private async Task SaveBalances()
+    {
+        _busy = true;
+        Errors.Clear();
+        try
+        {
+            var all = true;
+            foreach (var b in _balances)
+                all &= await Try(() => Admin.SetBalanceAsync(_balanceUser!.Id, _balanceYear, b.LeaveType, b.Entitlement, b.CarryOver));
+            if (all)
+            {
+                Toasts.Success(L["toast.balancesSaved"]);
+                _balanceUser = null;
+            }
+        }
+        finally { _busy = false; }
+    }
+
+    private void OpenImport()
+    {
+        _importCsv = null;
+        _importErrors = [];
+        _importOpen = true;
+    }
+
+    private async Task ImportFileSelected(InputFileChangeEventArgs e)
+    {
+        _importErrors = [];
+        using var reader = new StreamReader(e.File.OpenReadStream(2 * 1024 * 1024));
+        _importCsv = await reader.ReadToEndAsync();
+    }
+
+    private async Task RunImport()
+    {
+        _busy = true;
+        try
+        {
+            var (imported, errors) = await Admin.ImportAsync(_importCsv!);
+            _importErrors = errors;
+            if (errors.Count == 0)
+            {
+                Toasts.Success(L.T("toast.usersImported", ("count", imported)));
+                _importOpen = false;
+                await LoadAsync();
+            }
+        }
+        finally { _busy = false; }
+    }
+}

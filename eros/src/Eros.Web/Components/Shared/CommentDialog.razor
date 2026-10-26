@@ -1,0 +1,61 @@
+<Modal Open="Open" Title="@Title" TestId="@TestId" OnClose="Cancel">
+    <ChildContent>
+        @if (!string.IsNullOrEmpty(Message))
+        {
+            <p class="muted">@Message</p>
+        }
+        @if (ShowText)
+        {
+            <div class="field">
+                <label for="@($"{TestId}-text")">@Label @if (Required){<span class="req" aria-hidden="true">*</span>}</label>
+                <textarea id="@($"{TestId}-text")" rows="4" maxlength="@MaxLength" @bind="Text" @bind:event="oninput"
+                          aria-required="@(Required ? "true" : "false")" aria-invalid="@(Error != null ? "true" : "false")"
+                          aria-describedby="@($"{TestId}-text-err")" data-testid="@($"{TestId}-text")"></textarea>
+                <div class="field-hint">@((Text ?? "").Length) / @MaxLength</div>
+                @if (Error != null)
+                {
+                    <div class="field-error" id="@($"{TestId}-text-err")" role="alert" data-testid="@($"{TestId}-text-error")">@Error</div>
+                }
+            </div>
+        }
+        @ExtraContent
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-secondary" @onclick="Cancel" data-testid="@($"{TestId}-cancel")">@L["action.cancel"]</button>
+        <button class="btn @(Danger ? "btn-danger" : "btn-primary")" @onclick="Confirm" disabled="@Busy" data-testid="@($"{TestId}-confirm")">
+            @if (Busy)
+            {
+                <span class="spinner" aria-hidden="true"></span>
+            }
+            @ConfirmText
+        </button>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string ConfirmText { get; set; } = "";
+    [Parameter] public bool ShowText { get; set; } = true;
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public int MaxLength { get; set; } = 500;
+    [Parameter] public bool Danger { get; set; }
+    [Parameter] public string TestId { get; set; } = "comment-dialog";
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public RenderFragment? ExtraContent { get; set; }
+    [Parameter] public EventCallback<string?> OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private string? Text { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (!Open) Text = null;
+    }
+
+    private Task Confirm() => OnConfirm.InvokeAsync(Text);
+    private Task Cancel() => OnCancel.InvokeAsync();
+}

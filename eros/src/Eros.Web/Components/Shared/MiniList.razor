@@ -1,0 +1,28 @@
+@if (Rows.Count == 0)
+{
+    <p class="muted empty" data-testid="@($"{TestPrefix}-empty")">@EmptyText</p>
+}
+else
+{
+    <ul class="mini-list" data-testid="@TestPrefix">
+        @foreach (var r in Rows)
+        {
+            <li>
+                <a href="@($"/requests/{r.Id}")" class="mini-row" data-testid="@($"{TestPrefix}-{r.RequestNo}")">
+                    <span class="mini-main">
+                        <bdi dir="ltr" class="req-no">@r.RequestNo</bdi>
+                        <span class="muted">@(ShowOwner ? Fmt.Name(L, r.OwnerNameEn, r.OwnerNameAr) + " · " : "")@Fmt.Summary(L, r)</span>
+                    </span>
+                    <StatusBadge Status="r.Status" TestId="@($"{TestPrefix}-{r.RequestNo}-status")" />
+                </a>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<RequestRow> Rows { get; set; } = [];
+    [Parameter] public string TestPrefix { get; set; } = "mini";
+    [Parameter] public bool ShowOwner { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "";
+}

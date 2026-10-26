@@ -1,0 +1,30 @@
+<div class="user-menu">
+    <button class="user-btn" @onclick="() => _open = !_open" aria-haspopup="true" aria-expanded="@(_open ? "true" : "false")" data-testid="user-menu">
+        <span class="avatar" aria-hidden="true">@Initials</span>
+        <span class="user-name" data-testid="user-menu-name">@User.Name(L.Lang)</span>
+        <Icon Name="chevron-down" Size="16" />
+    </button>
+    @if (_open)
+    {
+        <div class="popover-backdrop" @onclick="() => _open = false"></div>
+        <div class="popover user-panel" role="menu" data-testid="user-menu-panel">
+            <div class="user-panel-head">
+                <strong>@User.Name(L.Lang)</strong>
+                <span class="muted">@L.E(User.Role)</span>
+            </div>
+            <a role="menuitem" class="menu-item" href="/profile" @onclick="() => _open = false" data-testid="user-menu-profile"><Icon Name="user" />@L["nav.profile"]</a>
+            <a role="menuitem" class="menu-item" href="/profile/password" @onclick="() => _open = false" data-testid="user-menu-password"><Icon Name="lock" />@L["nav.changePassword"]</a>
+            <form method="post" action="/account/logout" class="menu-form">
+                <AntiforgeryToken />
+                <button role="menuitem" type="submit" class="menu-item" data-testid="user-menu-signout"><Icon Name="logout" Directional="true" />@L["nav.signOut"]</button>
+            </form>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public User User { get; set; } = default!;
+    private bool _open;
+
+    private string Initials => string.Concat(User.NameEn.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
+}

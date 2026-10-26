@@ -1,0 +1,17 @@
+@implements IDisposable
+<div class="toasts" role="status" aria-live="polite" data-testid="toasts">
+    @foreach (var t in Toasts.Items)
+    {
+        <div class="toast @(t.IsError ? "toast-error" : "toast-success")" data-testid="@(t.IsError ? "toast-error" : "toast-success")">
+            <Icon Name="@(t.IsError ? "alert" : "check")" />
+            <span class="toast-text">@t.Text</span>
+            <button class="icon-btn" @onclick="() => Toasts.Dismiss(t.Id)" aria-label="@L["action.close"]" data-testid="toast-close"><Icon Name="x" Size="16" /></button>
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Toasts.Changed += Refresh;
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Toasts.Changed -= Refresh;
+}

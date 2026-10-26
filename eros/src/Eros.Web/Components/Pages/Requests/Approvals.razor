@@ -1,0 +1,248 @@
+@page "/approvals"
+@attribute [Authorize(Roles = "Manager,HrOfficer,Admin")]
+@inject RequestQueryService Queries
+@inject RequestService Requests
+@inject CalendarService Calendar
+@inject IClock Clock
+@inject AppEvents Events
+
+<PageTitle>@L["nav.approvals"] · EROS</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>@L["nav.approvals"]</h1>
+        <p class="muted">@L["approvals.subtitle"]</p>
+    </div>
+    @if (_canBulk)
+    {
+        <div class="actions">
+            <button class="btn btn-primary" disabled="@(_selected.Count == 0)" @onclick="BulkApprove" data-testid="approvals-bulk-approve">
+                <Icon Name="check" />@L.T("approvals.approveSelected", ("count", _selected.Count))
+            </button>
+        </div>
+    }
+</div>
+
+<section class="card table-card">
+    @if (_result is null)
+    {
+        <div class="page-loading" aria-busy="true"></div>
+    }
+    else if (_result.Total == 0)
+    {
+        <div class="empty-state" data-testid="approvals-empty"><p>@L["approvals.empty"]</p></div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table" data-testid="approvals-table">
+                <thead>
+                    <tr>
+                        @if (_canBulk)
+                        {
+                            <th scope="col" class="col-check">
+                                <input type="checkbox" checked="@AllOnPageSelected" @onchange="SelectAllOnPage" aria-label="@L["approvals.selectAll"]"
+                                       disabled="@(!LeaveRows.Any())" data-testid="approvals-select-all" />
+                            </th>
+                        }
+                        <th scope="col">@L["col.requestNo"]</th>
+                        <th scope="col">@L["col.employee"]</th>
+                        <th scope="col">@L["col.type"]</th>
+                        <th scope="col">@L["col.summary"]</th>
+                        <th scope="col">@L["col.submittedOn"]</th>
+                        <th scope="col">@L["col.waiting"]</th>
+                        <th scope="col">@L["col.actions"]</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in _result.Items)
+                    {
+                        <tr data-testid="@($"approvals-row-{r.RequestNo}")">
+                            @if (_canBulk)
+                            {
+                                <td class="col-check">
+                                    @if (r.Type == RequestType.Leave)
+                                    {
+                                        <input type="checkbox" checked="@_selected.ContainsKey(r.Id)" @onchange="e => Select(r, e)"
+                                               aria-label="@L.T("approvals.select", ("no", r.RequestNo))" data-testid="@($"approvals-select-{r.RequestNo}")" />
+                                    }
+                                </td>
+                            }
+                            <td data-label="@L["col.requestNo"]"><a href="@($"/requests/{r.Id}")" data-testid="@($"approvals-link-{r.RequestNo}")"><bdi dir="ltr" class="req-no">@r.RequestNo</bdi></a></td>
+                            <td data-label="@L["col.employee"]">@Fmt.Name(L, r.OwnerNameEn, r.OwnerNameAr)</td>
+                            <td data-label="@L["col.type"]">@L.E(r.Type)</td>
+                            <td data-label="@L["col.summary"]">@Fmt.Summary(L, r)</td>
+                            <td data-label="@L["col.submittedOn"]"><bdi dir="ltr">@L.Date(r.SubmittedAt)</bdi></td>
+                            <td data-label="@L["col.waiting"]" data-testid="@($"approvals-waiting-{r.RequestNo}")">@Fmt.Days(L, Fmt.WaitingDays(Calendar, Clock, r.StepEnteredAt))</td>
+                            <td class="row-actions">
+                                @if (r.Type == RequestType.Document)
+                                {
+                                    <a class="btn btn-sm btn-primary" href="@($"/requests/{r.Id}")" data-testid="@($"approvals-complete-{r.RequestNo}")">@L["action.process"]</a>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-primary" @onclick="() => OpenDialog(r, Actions.Approve)" data-testid="@($"approvals-approve-{r.RequestNo}")">@L["action.approve"]</button>
+                                }
+                                <button class="btn btn-sm btn-secondary" @onclick="() => OpenDialog(r, Actions.Return)" data-testid="@($"approvals-return-{r.RequestNo}")">@L["action.return"]</button>
+                                <button class="btn btn-sm btn-danger-outline" @onclick="() => OpenDialog(r, Actions.Reject)" data-testid="@($"approvals-reject-{r.RequestNo}")">@L["action.reject"]</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="_result.Page" PageSize="_result.PageSize" Total="_result.Total" Prefix="approvals" OnChange="PageChanged" />
+    }
+</section>
+
+<CommentDialog Open="_dialogRow != null" TestId="@($"{_dialogAction}-dialog")"
+               Title="@DialogTitle" Message="@(_dialogRow?.RequestNo)" Label="@L["field.comment"]"
+               Required="@(_dialogAction != Actions.Approve)" Danger="@(_dialogAction == Actions.Reject)"
+               ConfirmText="@DialogConfirm" Error="@Err("comment")" Busy="_busy"
+               OnConfirm="ConfirmDialog" OnCancel="CloseDialog" />
+
+<Modal Open="_bulkResults != null" Title="@L["approvals.bulkResult"]" TestId="bulk-result" OnClose="() => _bulkResults = null">
+    <ChildContent>
+        @if (_bulkResults != null)
+        {
+            <h3>@L.T("approvals.bulkSucceeded", ("count", _bulkResults.Count(r => r.Success)))</h3>
+            <ul data-testid="bulk-result-succeeded">
+                @foreach (var r in _bulkResults.Where(r => r.Success))
+                {
+                    <li><bdi dir="ltr">@r.RequestNo</bdi></li>
+                }
+            </ul>
+            @if (_bulkResults.Any(r => !r.Success))
+            {
+                <h3>@L.T("approvals.bulkFailed", ("count", _bulkResults.Count(r => !r.Success)))</h3>
+                <ul data-testid="bulk-result-failed">
+                    @foreach (var r in _bulkResults.Where(r => !r.Success))
+                    {
+                        <li><bdi dir="ltr">@r.RequestNo</bdi> — @L.Message(r.Error!)</li>
+                    }
+                </ul>
+            }
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-primary" @onclick="() => _bulkResults = null" data-testid="bulk-result-ok">@L["action.ok"]</button></Footer>
+</Modal>
+
+@code {
+    private PagedResult<RequestRow>? _result;
+    private int _page = 1, _pageSize = 10;
+    private bool _canBulk;
+    private readonly Dictionary<int, int> _selected = new();
+    private RequestRow? _dialogRow;
+    private string _dialogAction = Actions.Approve;
+    private bool _busy;
+    private IReadOnlyList<BulkResult>? _bulkResults;
+
+    private IEnumerable<RequestRow> LeaveRows => _result?.Items.Where(r => r.Type == RequestType.Leave) ?? [];
+    private bool AllOnPageSelected => LeaveRows.Any() && LeaveRows.All(r => _selected.ContainsKey(r.Id));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var me = await CurrentUser.RequireAsync();
+        _canBulk = me.Role == Role.Manager;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _result = await Queries.ListAsync(new RequestQuery { Scope = "approvals", Sort = "waiting", Page = _page, PageSize = _pageSize });
+        var visible = _result.Items.ToDictionary(r => r.Id, r => r.Version);
+        foreach (var id in _selected.Keys.ToList())
+            if (visible.TryGetValue(id, out var v)) _selected[id] = v;
+    }
+
+    private async Task PageChanged((int Page, int PageSize) p)
+    {
+        _page = p.Page;
+        _pageSize = p.PageSize;
+        await LoadAsync();
+    }
+
+    private void Select(RequestRow r, ChangeEventArgs e)
+    {
+        if (e.Value is true) _selected[r.Id] = r.Version;
+        else _selected.Remove(r.Id);
+    }
+
+    private void SelectAllOnPage(ChangeEventArgs e)
+    {
+        foreach (var r in LeaveRows)
+        {
+            if (e.Value is true) _selected[r.Id] = r.Version;
+            else _selected.Remove(r.Id);
+        }
+    }
+
+    private async Task BulkApprove()
+    {
+        if (_selected.Count > RequestService.MaxBulk)
+        {
+            Toasts.Error(L["MSG-23"]);
+            return;
+        }
+        await Try(async () =>
+        {
+            _bulkResults = await Requests.BulkApproveAsync(_selected.Select(kv => (kv.Key, (int?)kv.Value)).ToList());
+            _selected.Clear();
+            Events.NotifyRequestsChanged();
+        });
+        await LoadAsync();
+    }
+
+    private string DialogTitle => _dialogAction switch
+    {
+        Actions.Approve => L["dialog.approveTitle"],
+        Actions.Reject => L["dialog.rejectTitle"],
+        _ => L["dialog.returnTitle"]
+    };
+
+    private string DialogConfirm => _dialogAction switch
+    {
+        Actions.Approve => L["action.approve"],
+        Actions.Reject => L["action.reject"],
+        _ => L["action.return"]
+    };
+
+    private void OpenDialog(RequestRow r, string action)
+    {
+        Errors.Clear();
+        _dialogRow = r;
+        _dialogAction = action;
+    }
+
+    private void CloseDialog()
+    {
+        _dialogRow = null;
+        Errors.Clear();
+    }
+
+    private async Task ConfirmDialog(string? comment)
+    {
+        if (_dialogRow is null) return;
+        var r = _dialogRow;
+        _busy = true;
+        try
+        {
+            await Requests.ApproveOrDecideAsync(_dialogAction, r.Id, r.Version, comment);
+            Toasts.Success(L.T($"toast.{_dialogAction}", ("no", r.RequestNo)));
+            CloseDialog();
+            Events.NotifyRequestsChanged();
+            await LoadAsync();
+        }
+        catch (AppException ex) when (ex.Details.Count > 0)
+        {
+            SetErrors(ex);
+        }
+        catch (AppException ex)
+        {
+            Toasts.Error(L.Message(ex));
+            CloseDialog();
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+}

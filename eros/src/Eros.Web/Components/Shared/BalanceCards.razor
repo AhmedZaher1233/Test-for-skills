@@ -1,0 +1,34 @@
+<div class="balance-grid" data-testid="balance-cards">
+    @foreach (var b in Items)
+    {
+        var key = b.Type.ToString().ToLowerInvariant();
+        <div class="balance-card" data-testid="@($"balance-{key}")">
+            <div class="balance-title">@L.E(b.Type)</div>
+            @if (b.Type == LeaveType.Unpaid)
+            {
+                <div class="balance-value unpaid" data-testid="@($"balance-{key}-used")">@L.T("balance.unpaidUsed", ("used", b.Approved + b.Pending), ("limit", b.Entitlement))</div>
+                <dl class="balance-dl">
+                    <dt>@L["balance.approved"]</dt><dd data-testid="@($"balance-{key}-approved")">@L.Number(b.Approved)</dd>
+                    <dt>@L["balance.pending"]</dt><dd data-testid="@($"balance-{key}-pending")">@L.Number(b.Pending)</dd>
+                </dl>
+            }
+            else
+            {
+                <div class="balance-value"><span data-testid="@($"balance-{key}-available")">@L.Number(b.Available)</span> <small>@L["balance.available"]</small></div>
+                <dl class="balance-dl">
+                    <dt>@L["balance.entitlement"]</dt><dd data-testid="@($"balance-{key}-entitlement")">@L.Number(b.Entitlement)</dd>
+                    @if (b.Type == LeaveType.Annual)
+                    {
+                        <dt>@L["balance.carryOver"]</dt><dd data-testid="@($"balance-{key}-carryover")">@L.Number(b.CarryOver)</dd>
+                    }
+                    <dt>@L["balance.approved"]</dt><dd data-testid="@($"balance-{key}-approved")">@L.Number(b.Approved)</dd>
+                    <dt>@L["balance.pending"]</dt><dd data-testid="@($"balance-{key}-pending")">@L.Number(b.Pending)</dd>
+                </dl>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<BalanceInfo> Items { get; set; } = [];
+}

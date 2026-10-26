@@ -1,0 +1,158 @@
+@page "/admin/holidays"
+@attribute [Authorize(Roles = "HrOfficer,Admin")]
+@inject HolidayService HolidaySvc
+@inject CalendarService Calendar
+@inject IClock Clock
+
+<PageTitle>@L["nav.holidays"] · EROS</PageTitle>
+
+<div class="page-header">
+    <h1>@L["nav.holidays"]</h1>
+    <div class="actions">
+        <label class="inline-field">
+            <span>@L["field.year"]</span>
+            <select @bind="_year" @bind:after="LoadAsync" data-testid="holidays-year">
+                @for (var y = Clock.Today.Year - 1; y <= Clock.Today.Year + 2; y++)
+                {
+                    <option value="@y">@y</option>
+                }
+            </select>
+        </label>
+        <button class="btn btn-primary" @onclick="() => Open(null)" data-testid="holidays-new"><Icon Name="plus" />@L["holidays.new"]</button>
+    </div>
+</div>
+
+<section class="card table-card">
+    @if (_items.Count == 0)
+    {
+        <div class="empty-state" data-testid="holidays-empty"><p>@L["holidays.empty"]</p></div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table" data-testid="holidays-table">
+                <thead>
+                    <tr>
+                        <th scope="col">@L["field.date"]</th>
+                        <th scope="col">@L["field.day"]</th>
+                        <th scope="col">@L["field.nameEn"]</th>
+                        <th scope="col">@L["field.nameAr"]</th>
+                        <th scope="col">@L["col.actions"]</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var h in _items)
+                    {
+                        var past = h.Date < Clock.Today;
+                        <tr data-testid="@($"holidays-row-{h.Date:yyyy-MM-dd}")" class="@(past ? "row-muted" : "")">
+                            <td data-label="@L["field.date"]"><bdi dir="ltr">@L.Date(h.Date)</bdi></td>
+                            <td data-label="@L["field.day"]">
+                                @L[$"day.{h.Date.DayOfWeek}"]
+                                @if (WorkCalendar.IsWeekend(h.Date))
+                                {
+                                    <span class="tag" data-testid="@($"holidays-weekend-{h.Date:yyyy-MM-dd}")">@L["holidays.weekend"]</span>
+                                }
+                            </td>
+                            <td data-label="@L["field.nameEn"]">@h.NameEn</td>
+                            <td data-label="@L["field.nameAr"]" lang="ar">@h.NameAr</td>
+                            <td class="row-actions">
+                                <button class="btn btn-sm btn-secondary" disabled="@past" title="@(past ? L["val.holidayPast"] : null)" @onclick="() => Open(h)"
+                                        data-testid="@($"holidays-edit-{h.Date:yyyy-MM-dd}")">@L["action.edit"]</button>
+                                <button class="btn btn-sm btn-danger-outline" disabled="@past" title="@(past ? L["val.holidayPast"] : null)" @onclick="() => _confirmDelete = h"
+                                        data-testid="@($"holidays-delete-{h.Date:yyyy-MM-dd}")">@L["action.delete"]</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+<Modal Open="_open" Title="@(_editId is null ? L["holidays.new"] : L["holidays.edit"])" TestId="holiday-dialog" OnClose="Close">
+    <ChildContent>
+        <div class="field">
+            <label for="h-date">@L["field.date"] <span class="req" aria-hidden="true">*</span></label>
+            <input id="h-date" type="date" @bind="_input.Date" aria-describedby="date-err" data-testid="holiday-dialog-date" />
+            <FieldErr For="date" TestPrefix="holiday-dialog" Message="@Err("date")" />
+        </div>
+        <div class="field">
+            <label for="h-name-en">@L["field.nameEn"] <span class="req" aria-hidden="true">*</span></label>
+            <input id="h-name-en" type="text" maxlength="100" @bind="_input.NameEn" aria-describedby="nameEn-err" data-testid="holiday-dialog-name-en" />
+            <FieldErr For="nameEn" TestPrefix="holiday-dialog" Message="@Err("nameEn")" />
+        </div>
+        <div class="field">
+            <label for="h-name-ar">@L["field.nameAr"]</label>
+            <input id="h-name-ar" type="text" maxlength="100" dir="rtl" lang="ar" @bind="_input.NameAr" aria-describedby="nameAr-err" data-testid="holiday-dialog-name-ar" />
+            <FieldErr For="nameAr" TestPrefix="holiday-dialog" Message="@Err("nameAr")" />
+        </div>
+        <p class="muted small">@L["holidays.note"]</p>
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-secondary" @onclick="Close" data-testid="holiday-dialog-cancel">@L["action.cancel"]</button>
+        <button class="btn btn-primary" @onclick="Save" disabled="@_busy" data-testid="holiday-dialog-save">@L["action.save"]</button>
+    </Footer>
+</Modal>
+
+<CommentDialog Open="_confirmDelete != null" TestId="holiday-delete-dialog" Title="@L["holidays.delete"]"
+               Message="@($"{L.Date(_confirmDelete?.Date)} — {_confirmDelete?.Name(L.Lang)}")" ShowText="false" Danger="true"
+               ConfirmText="@L["action.delete"]" Busy="_busy" OnConfirm="Delete" OnCancel="() => _confirmDelete = null" />
+
+@code {
+    private int _year;
+    private List<Holiday> _items = [];
+    private bool _open, _busy;
+    private int? _editId;
+    private HolidayInput _input = new();
+    private Holiday? _confirmDelete;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _year = Clock.Today.Year;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _items = await HolidaySvc.ListAsync(_year);
+
+    private void Open(Holiday? h)
+    {
+        Errors.Clear();
+        _editId = h?.Id;
+        _input = h is null ? new HolidayInput() : new HolidayInput { Date = h.Date, NameEn = h.NameEn, NameAr = h.NameAr };
+        _open = true;
+    }
+
+    private void Close()
+    {
+        _open = false;
+        Errors.Clear();
+    }
+
+    private async Task Save()
+    {
+        _busy = true;
+        try
+        {
+            if (await Try(() => HolidaySvc.SaveAsync(_editId, _input)))
+            {
+                Toasts.Success(L["toast.holidaySaved"]);
+                Close();
+                await LoadAsync();
+            }
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task Delete(string? _)
+    {
+        var h = _confirmDelete!;
+        _busy = true;
+        try
+        {
+            if (await Try(() => HolidaySvc.DeleteAsync(h.Id))) Toasts.Success(L["toast.holidayDeleted"]);
+            _confirmDelete = null;
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+}
